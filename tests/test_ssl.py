@@ -1,10 +1,11 @@
 from ipaddress import ip_address
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
+import io
 import ssl
 
 import pytest
 
-from domainscope.checks.ssl import SslCheck, CertInfo, Handshake
+from domainscope.checks.ssl import SslCheck, CertInfo, Handshake, _smtp_starttls
 from domainscope.exceptions import SslConnectError, SslTimeoutError, SslHandshakeError
 from tests.cert_fakes import make_cert
 
@@ -117,3 +118,31 @@ def test_pinned_ip_keeps_domain_as_sni(mock_socket, mock_wrap):
     mock_socket.assert_called_once_with(("192.0.2.99", 8443), timeout=10.0)
     assert mock_wrap.call_args.kwargs["server_hostname"] == "example.com"
     assert (result.ip, result.cipher) == ("192.0.2.99", "TLS_AES_128_GCM_SHA256")
+
+
+def fake_smtp(replies: bytes) -> MagicMock:
+    """A fake socket whose makefile() reads the server's replies from a byte string."""
+    sock = MagicMock()
+    sock.makefile.return_value = io.BytesIO(replies)
+    return sock
+
+
+def test_starttls_exchange():
+    sock = fake_smtp(b"220 mx ready\r\n250-mx hello\r\n250-PIPELINING\r\n250 STARTTLS\r\n220 go ahead\r\n")
+    _smtp_starttls(sock)
+    assert [call.args[0] for call in sock.sendall.call_args_list] == [b"EHLO domainscope\r\n", b"STARTTLS\r\n"]
+
+
+@pytest.mark.parametrize("replies, message", [
+    (b"220 mx ready\r\n250 mx hello\r\n454 TLS not available\r\n", "454 TLS not available"),
+    (b"554 go away\r\n", "554 go away"),
+    (b"220 mx ready\r\n", "closed the connection"),
+])
+def test_starttls_failures(replies, message):
+    with pytest.raises(SslHandshakeError, match=message):
+        _smtp_starttls(fake_smtp(replies))
+
+
+@pytest.mark.parametrize("port, expected", [(25, True), (587, True), (465, False), (443, False)])
+def test_starttls_only_on_smtp_ports(port, expected):
+    assert SslCheck("example.com", port=port)._starttls is expected

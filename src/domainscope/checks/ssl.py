@@ -15,6 +15,7 @@ from domainscope.helpers.log import logged
 from domainscope.helpers.target import Target
 
 TIMEOUT_SECONDS = 10.0
+STARTTLS_PORTS = {25, 587}  # SMTP: plain text first, TLS only after the STARTTLS command
 
 # OpenSSL verify codes (ssl.SSLCertVerificationError.verify_code) -> finding.
 # Expiry (code 10) isn't here: the certificate dates give a better message.
@@ -63,6 +64,7 @@ class SslResult:
     port: int
     ip: str | None = None                     # the address actually connected to
     pinned: bool = False                      # True when --ip chose that address
+    starttls: bool = False                    # True when TLS started via SMTP STARTTLS
     protocol: str | None = None               # e.g. TLSv1.3
     cipher: str | None = None
     trusted: bool | None = None               # chain + name verified against the certifi CA list
@@ -93,9 +95,10 @@ class SslCheck:
         self.port = port
         self._ip = ip  # --ip: connect here, but still send and verify the domain name
         self._warn_days = warn_days
+        self._starttls = port in STARTTLS_PORTS
 
     def run(self) -> SslResult:
-        result = SslResult(self.target, self.port, pinned=self._ip is not None)
+        result = SslResult(self.target, self.port, pinned=self._ip is not None, starttls=self._starttls)
         try:
             handshake = self._handshake()
         except SslError as e:
@@ -129,18 +132,20 @@ class SslCheck:
             context.verify_mode = ssl.CERT_NONE
         address = (str(self._ip) if self._ip else host, self.port)
         try:
-            with socket.create_connection(address, timeout=TIMEOUT_SECONDS) as sock, \
-                    context.wrap_socket(sock, server_hostname=host) as tls:
-                return Handshake(
-                    ip=tls.getpeername()[0],
-                    protocol=tls.version(),
-                    cipher=tls.cipher()[0],
-                    chain_der=tuple(tls.get_unverified_chain()),  # what the server sent, verified or not
-                )
+            with socket.create_connection(address, timeout=TIMEOUT_SECONDS) as sock:
+                if self._starttls:
+                    _smtp_starttls(sock)
+                with context.wrap_socket(sock, server_hostname=host) as tls:
+                    return Handshake(
+                        ip=tls.getpeername()[0],
+                        protocol=tls.version(),
+                        cipher=tls.cipher()[0],
+                        chain_der=tuple(tls.get_unverified_chain()),  # what the server sent, verified or not
+                    )
         except ssl.SSLCertVerificationError:
             raise  # not a failure of the connection: _handshake() retries without verification
         except ssl.SSLError as e:  # must come before OSError: SSLError is a subclass of it
-            raise logged(SslHandshakeError(f"TLS handshake failed: {getattr(e, "reason", None) or e}"), e) from e
+            raise logged(SslHandshakeError(f"TLS handshake failed: {getattr(e, 'reason', None) or e}"), e) from e
         except TimeoutError as e:
             raise logged(SslTimeoutError(f"{address[0]}:{self.port} timed out"), e) from e
         except OSError as e:  # refused, unreachable, name doesn't resolve
@@ -166,6 +171,28 @@ class SslCheck:
         finding_code, message = VERIFY_FINDINGS.get(
             code, ("SSL_UNTRUSTED", f"The certificate isn't trusted: {handshake.verify_error}."))
         return [Finding(Severity.CRITICAL, finding_code, message)]
+
+
+def _smtp_starttls(sock: socket.socket) -> None:
+    """The plain-text SMTP exchange before TLS: greeting, EHLO, STARTTLS (each must succeed)."""
+    reader = sock.makefile("rb")  # safe: the server sends nothing more until our TLS hello
+    _smtp_expect(reader, "220")   # greeting
+    sock.sendall(b"EHLO domainscope\r\n")
+    _smtp_expect(reader, "250")
+    sock.sendall(b"STARTTLS\r\n")
+    _smtp_expect(reader, "220")   # "ready to start TLS"
+
+
+def _smtp_expect(reader, code: str) -> None:
+    """Read one SMTP reply ("250-..." lines continue it, "250 ..." ends it) and check its code."""
+    while True:
+        line = reader.readline().decode("ascii", errors="replace").strip()
+        if not line:
+            raise SslHandshakeError("the mail server closed the connection before STARTTLS")
+        if line[3:4] != "-":
+            break
+    if not line.startswith(code):
+        raise SslHandshakeError(f"STARTTLS failed, the mail server answered: {line}")
 
 
 def _name(name: x509.Name) -> str:

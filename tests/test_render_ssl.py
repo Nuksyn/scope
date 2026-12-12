@@ -52,3 +52,8 @@ def test_failed_connection_prints_only_findings(capsys):
     finding = Finding(Severity.WARNING, "SSL_CONNECT_FAILED", "timed out")
     text = "\n".join(render(capsys, SslResult(TARGET, 443, error=SslTimeoutError("x"), findings=[finding])))
     assert "SSL_CONNECT_FAILED" in text and "SSL Certificate" not in text
+
+
+def test_starttls_and_pinned_notes(capsys):
+    text = "\n".join(render(capsys, result(starttls=True, pinned=True)))
+    assert "192.0.2.10 port 443 (STARTTLS, pinned with --ip)" in text

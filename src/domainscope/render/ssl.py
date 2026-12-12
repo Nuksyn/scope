@@ -27,8 +27,7 @@ def render_ssl(result: SslResult, printer: Printer,
             printer.line("SAN", name)
         if len(cert.sans) > len(shown):
             printer.line("SAN", f"... {len(cert.sans) - len(shown)} more (-v shows all)")
-        pinned = " (pinned with --ip)" if result.pinned else ""
-        printer.line("Server", f"{result.ip} port {result.port}{pinned}")
+        printer.line("Server", _server(result))
         printer.line("Protocol", f"{result.protocol} ({result.cipher})")
         if verbosity >= 1:
             printer.line("Serial", cert.serial)
@@ -37,3 +36,14 @@ def render_ssl(result: SslResult, printer: Printer,
         with printer.section("Certificate Chain"):
             for position, link in enumerate((cert, *result.chain)):
                 printer.line(f"#{position}", f"{link.subject} (issued by {link.issuer}, expires {day(link.not_after)})")
+
+
+def _server(result: SslResult) -> str:
+    """'192.0.2.10 port 587 (STARTTLS, pinned with --ip)'"""
+    notes = []
+    if result.starttls:
+        notes.append("STARTTLS")
+    if result.pinned:
+        notes.append("pinned with --ip")
+    server = f"{result.ip} port {result.port}"
+    return f"{server} ({', '.join(notes)})" if notes else server
