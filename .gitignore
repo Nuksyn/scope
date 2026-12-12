@@ -27,3 +27,4 @@ htmlcov/
 
 # Library demo scripts (local only)
 sandbox/
+.claude/worktrees/

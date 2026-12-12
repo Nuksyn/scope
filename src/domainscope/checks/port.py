@@ -98,4 +98,7 @@ def _read_banner(sock: socket.socket) -> str | None:
     except OSError:  # includes TimeoutError: the service said nothing
         return None
     lines = data.decode("utf-8", errors="replace").strip().splitlines()
-    return lines[0].strip() if lines else None
+    if not lines:
+        return None
+    # untrusted bytes: drop control characters (e.g. terminal escape sequences) before they're printed
+    return "".join(char for char in lines[0] if char.isprintable()).strip() or None

@@ -66,6 +66,13 @@ def test_banner_is_first_line_only_and_tolerates_bad_bytes(mock_connect, mock_ge
 
 @patch("socket.getaddrinfo", return_value=ADDRESSES)
 @patch("socket.create_connection")
+def test_banner_control_characters_are_dropped(mock_connect, mock_getaddrinfo):
+    mock_connect.return_value = fake_socket(b"SSH-2.0-\x1b[31mEvil\x1b[0m\x07\r\n")
+    assert PortCheck("example.com", (22,)).run().ports[0].banner == "SSH-2.0-[31mEvil[0m"
+
+
+@patch("socket.getaddrinfo", return_value=ADDRESSES)
+@patch("socket.create_connection")
 def test_empty_banner_is_none(mock_connect, mock_getaddrinfo):
     mock_connect.return_value = fake_socket(b"")  # the service closed without a word
     assert PortCheck("example.com", (80,)).run().ports[0].banner is None
