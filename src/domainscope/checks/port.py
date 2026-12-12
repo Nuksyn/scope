@@ -68,13 +68,15 @@ class PortCheck:
         return result
 
     def _resolve(self) -> str:
-        """The host's first address, so every port is tested on the same IP."""
+        """One address, so every port is tested on the same IP: IPv4 when the host has one
+        (predictable across machines), otherwise its first IPv6 address."""
         host = self.target.host
         try:
             addresses = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
         except OSError as e:  # socket.gaierror is a subclass
             raise logged(PortLookupError(f"{host} doesn't resolve: {e}"), e) from e
-        return addresses[0][4][0]  # (family, type, proto, canonname, sockaddr) -> sockaddr's IP
+        ipv4 = [address for address in addresses if address[0] == socket.AF_INET]
+        return (ipv4 or addresses)[0][4][0]  # (family, type, proto, canonname, sockaddr) -> sockaddr's IP
 
 
 def _probe(ip: str, port: int) -> PortStatus:

@@ -1,6 +1,8 @@
 import socket
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from domainscope.checks.port import PortCheck, PortState, PRESETS
 from domainscope.exceptions import PortLookupError
 from domainscope.helpers.findings import Severity
@@ -102,3 +104,13 @@ def test_presets():
     assert PRESETS["web"] == (80, 443, 8080, 8443)
     assert PRESETS["ssh-ftp"] == (22, 21)
     assert all(1 <= port <= 65535 for ports in PRESETS.values() for port in ports)
+
+
+@pytest.mark.parametrize("addresses, expected", [
+    ([(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:db8::1", 0, 0, 0)), *ADDRESSES], IP),  # IPv4 wins
+    ([(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:db8::1", 0, 0, 0))], "2001:db8::1"),  # IPv6-only host
+])
+@patch("socket.create_connection", side_effect=ConnectionRefusedError())
+def test_ipv4_preferred(mock_connect, addresses, expected):
+    with patch("socket.getaddrinfo", return_value=addresses):
+        assert PortCheck("example.com", (80,)).run().ip == expected

@@ -169,7 +169,8 @@ def test_port_defaults_to_web_preset(mock_connect, mock_getaddrinfo):
     result = runner.invoke(app, ["port", "example.com"])
 
     assert result.exit_code == 0  # open/closed/filtered ports are data, not problems
-    assert [call.args[0][1] for call in mock_connect.call_args_list] == [80, 443, 8080, 8443]
+    # connections run in parallel threads, so only the set of ports is fixed (result order is tested in test_port)
+    assert sorted(call.args[0][1] for call in mock_connect.call_args_list) == [80, 443, 8080, 8443]
     assert "[+] 443 (https)" in result.output
 
 
