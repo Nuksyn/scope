@@ -258,6 +258,15 @@ def test_user_agent_from_config(config_file):
     assert seen[0].headers["User-Agent"] == "Mozilla/5.0 (test)"
 
 
+def test_user_agent_option_beats_config(config_file):
+    config_file.write_text('user_agent = "from config"')
+    seen = []
+    fake_network = httpx.MockTransport(lambda request: seen.append(request) or httpx.Response(200))
+    with patch("domainscope.checks.http.make_client", lambda: make_client(fake_network)):
+        runner.invoke(app, ["http", "example.com", "-A", "curl/8.0"])
+    assert seen[0].headers["User-Agent"] == "curl/8.0"
+
+
 def test_dns_trace_uses_first_type():
     with patch("domainscope.cli.DnsCheck.trace") as mock_trace:
         mock_trace.return_value = DnsResult(TARGET)

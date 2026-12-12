@@ -180,6 +180,13 @@ is shown as
 .B \-v
 shows every hop of each.
 .TP
+.BR \-A ", " \-\-user\-agent " \fITEXT\fR"
+The User-Agent for this run, like
+.BR "curl \-A" ;
+overrides the
+.B user_agent
+setting.
+.TP
 .B \-\-headers
 Only the status line and all headers of every response (each redirect hop too), like
 .BR "curl \-sIL" ;
@@ -423,6 +430,9 @@ Every response header.
 .TP
 .B scope http example.com \-\-headers
 Only the headers, of every hop: like curl \-sIL.
+.TP
+.B scope http example.com \-\-headers \-A "Mozilla/5.0"
+The same as a browser would ask (some sites block unknown User-Agents).
 .TP
 .B scope http example.com \-\-ip 192.0.2.10
 Test the website on a specific server (e.g. the new or the old host) before or after DNS points there.

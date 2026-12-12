@@ -10,7 +10,7 @@ There is an existing project at `https://github.com/Nuksyn/scope` — a Python C
 
 - The tool is **Domain Scope**. Python package: `domainscope` (`src/domainscope/`). CLI command: `scope` (same as the original tool, e.g. `scope dns example.com`).
 - **No references to any specific hosting provider or employer**, anywhere: not in the tool's name, package/module names, CLI command, User-Agent, user-facing output, docs, or this file.
-- HTTP User-Agent: tool name + version, e.g. `DomainScope/0.3.0`, overridable with `user_agent` in the TOML config (set once per run by the CLI via `helpers/http.set_user_agent`). `--cloaking` sends its own visitor User-Agents.
+- HTTP User-Agent: tool name + version, e.g. `DomainScope/0.3.0`, overridable with `user_agent` in the TOML config (set once per run by the CLI via `helpers/http.set_user_agent`); `http -A/--user-agent` overrides it for one run. `--cloaking` sends its own visitor User-Agents.
 
 ## Who does what
 

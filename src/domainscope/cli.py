@@ -212,13 +212,15 @@ def http(
                                     help="Request the final page 10 more times and count how many came from a cache."),
     headers_only: bool = typer.Option(False, "--headers",
                                       help="Only the status line and all headers of each response, like curl -sIL."),
+    agent: str | None = typer.Option(None, "--user-agent", "-A",
+                                     help="User-Agent for this run (overrides the user_agent setting), like curl -A."),
     verbose: int = VERBOSE,
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
 ):
     """Fetch https://<target>/ and show every redirect, its timing and the final headers."""
-    # TODO: --user-agent option for one run, overriding the `user_agent` setting
-    #  (set_user_agent() before HttpCheck; --cloaking keeps its own visitor User-Agents).
+    if agent:
+        set_user_agent(agent)  # --cloaking still sends its own visitor User-Agents
     if headers_only and (cloaking or cache_test or redirects):
         raise typer.BadParameter("--headers shows headers only: not with --cloaking, --cache-test or --redirects")
     try:
