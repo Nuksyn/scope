@@ -1,0 +1,119 @@
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import dns.exception
+import dns.resolver
+import dns.rrset
+import pytest
+
+from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES, RecordSet
+from domainscope.exceptions import (
+    InvalidDomainError,
+    InvalidRecordTypeError,
+    DnsNxDomainError,
+    DnsTimeoutError,
+    DnsNoNameserversError,
+)
+from domainscope.helpers.findings import Severity
+from domainscope.helpers.target import Target
+
+# Fake zone: record type -> (ttl, values). Types not listed have no records (NoAnswer).
+ZONE = {
+    "A": (300, ["192.0.2.1", "192.0.2.2"]),
+    "MX": (3600, ["10 mail.example.com."]),
+    "TXT": (60, ['"v=spf1 -all"']),
+}
+
+
+def fake_resolve(name, rdtype):
+    """Stands in for Resolver.resolve(): answers from ZONE like a real resolver would."""
+    rtype = dns.rdatatype.to_text(rdtype)
+    if rtype not in ZONE:
+        raise dns.resolver.NoAnswer()
+    ttl, values = ZONE[rtype]
+    rrset = dns.rrset.from_text_list(name, ttl, "IN", rtype, values)
+    return SimpleNamespace(rrset=rrset)  # the check only reads answer.rrset
+
+
+@patch("dns.resolver.Resolver")
+def test_run_returns_only_types_with_records(mock_resolver):
+    mock_resolver.return_value.resolve.side_effect = fake_resolve
+    result = DnsCheck("example.com").run()
+
+    assert [rs.rtype for rs in result.records] == ["A", "MX", "TXT"]
+    assert result.records[0] == RecordSet("A", 300, ("192.0.2.1", "192.0.2.2"))
+    assert result.error is None
+    assert result.failed == {}
+    assert result.findings == []
+
+
+@patch("dns.resolver.Resolver")
+def test_run_queries_every_default_type(mock_resolver):
+    mock_resolver.return_value.resolve.side_effect = fake_resolve
+    DnsCheck("example.com").run()
+
+    asked = [dns.rdatatype.to_text(call.args[1])
+             for call in mock_resolver.return_value.resolve.call_args_list]
+    assert asked == list(DEFAULT_TYPES)
+
+
+@patch("dns.resolver.Resolver")
+def test_run_accepts_lowercase_custom_types(mock_resolver):
+    mock_resolver.return_value.resolve.side_effect = fake_resolve
+    result = DnsCheck("example.com").run(("mx",))
+
+    assert [rs.rtype for rs in result.records] == ["MX"]
+
+
+@patch("dns.resolver.Resolver")
+def test_nxdomain_stops_and_adds_critical_finding(mock_resolver):
+    mock_resolver.return_value.resolve.side_effect = dns.resolver.NXDOMAIN()
+    result = DnsCheck("nope.example").run()
+
+    assert isinstance(result.error, DnsNxDomainError)
+    assert result.records == []
+    assert mock_resolver.return_value.resolve.call_count == 1  # no point asking for more types
+    assert [f.code for f in result.findings] == ["DNS_NXDOMAIN"]
+    assert result.findings[0].severity == Severity.CRITICAL
+
+
+@pytest.mark.parametrize("dns_error, our_error", [
+    (dns.resolver.LifetimeTimeout(timeout=5.0, errors={}), DnsTimeoutError),
+    (dns.resolver.NoNameservers(), DnsNoNameserversError),
+])
+@patch("dns.resolver.Resolver")
+def test_one_failed_type_does_not_stop_the_others(mock_resolver, dns_error, our_error):
+    def resolve(name, rdtype):
+        if dns.rdatatype.to_text(rdtype) == "MX":
+            raise dns_error
+        return fake_resolve(name, rdtype)
+
+    mock_resolver.return_value.resolve.side_effect = resolve
+    result = DnsCheck("example.com").run()
+
+    assert isinstance(result.failed["MX"], our_error)
+    assert [rs.rtype for rs in result.records] == ["A", "TXT"]
+    assert result.error is None
+    assert [f.code for f in result.findings] == ["DNS_LOOKUP_FAILED"]
+    assert result.findings[0].severity == Severity.WARNING
+
+
+@pytest.mark.parametrize("bad_type", ["AAAAA", "", "ANY", "AXFR"])
+@patch("dns.resolver.Resolver")
+def test_bad_record_type_raises_before_any_query(mock_resolver, bad_type):
+    with pytest.raises(InvalidRecordTypeError):
+        DnsCheck("example.com").run(("A", bad_type))
+    mock_resolver.return_value.resolve.assert_not_called()
+
+
+@patch("dns.resolver.Resolver")
+def test_accepts_an_already_parsed_target(mock_resolver):
+    target = Target.parse("https://Example.com/path")
+    assert DnsCheck(target).target is target
+
+
+@pytest.mark.parametrize("ip", ["192.0.2.1", "2001:db8::1"])
+@patch("dns.resolver.Resolver")
+def test_ip_target_is_rejected(mock_resolver, ip):
+    with pytest.raises(InvalidDomainError):
+        DnsCheck(ip)

@@ -8,3 +8,23 @@ class InvalidTargetError(DomainScopeError):
 
 class InvalidDomainError(InvalidTargetError):
     """Invalid domain"""
+
+
+class DnsError(DomainScopeError):
+    """A DNS lookup failed."""
+
+
+class DnsNxDomainError(DnsError):
+    """The resolver answered NXDOMAIN: the name does not exist in DNS."""
+
+
+class DnsTimeoutError(DnsError):
+    """No resolver answered in time."""
+
+
+class DnsNoNameserversError(DnsError):
+    """Every resolver failed to answer (e.g. SERVFAIL, refused)."""
+
+
+class InvalidRecordTypeError(DomainScopeError):
+    """The requested DNS record type does not exist (e.g. 'AAAAA')."""
