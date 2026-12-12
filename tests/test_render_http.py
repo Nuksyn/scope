@@ -1,4 +1,4 @@
-from domainscope.checks.http import HttpResult, Hop
+from domainscope.checks.http import HttpResult, Hop, Image
 from domainscope.exceptions import HttpTimeoutError
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.printer import Printer
@@ -45,3 +45,15 @@ def test_failed_first_request_prints_only_findings(capsys):
     finding = Finding(Severity.WARNING, "HTTP_FAILED", "timed out")
     text = "\n".join(render(capsys, HttpResult(TARGET, error=HttpTimeoutError("x"), findings=[finding])))
     assert "HTTP_FAILED" in text and "Redirect Chain" not in text
+
+
+def test_page_content_shows_problems_and_all_images_with_verbose(capsys):
+    result = HttpResult(TARGET, hops=[FINAL], mixed_content=("http://cdn.test/app.js",),
+                        images=(Image("https://example.com/ok.png", ok=True),
+                                Image("https://example.com/x.png", ok=False, problem="404 Not Found")))
+    lines = render(capsys, result)
+    assert "[!] Mixed content :: http://cdn.test/app.js" in lines
+    assert "[x] Image         :: https://example.com/x.png  (404 Not Found)" in lines
+    assert not any("ok.png" in line for line in lines)
+
+    assert any("[+] Image" in line and "ok.png" in line for line in render(capsys, result, verbosity=1))

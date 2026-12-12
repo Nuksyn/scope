@@ -29,6 +29,15 @@ def render_http(result: HttpResult, printer: Printer,
             for name, value in headers:
                 printer.line(name, value)
 
+    images = [image for image in result.images if verbosity >= 1 or not image.ok]
+    if result.mixed_content or images:
+        with printer.section("Page Content"):
+            for url in result.mixed_content:
+                printer.line("Mixed content", url, status=Status.WARN)
+            for image in images:
+                printer.line("Image", image.url if image.ok else f"{image.url}  ({image.problem})",
+                             status=Status.from_bool(image.ok))
+
 
 def _status(hop: Hop) -> Status:
     """2xx ok, 3xx info (a redirect isn't a problem), 4xx warn, 5xx fail."""

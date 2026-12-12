@@ -111,3 +111,61 @@ def test_pinned_ip_keeps_domain_in_host_and_sni(ip, request_url):
     assert [hop.pinned for hop in result.hops] == [True, False]
     assert result.hops[0].url == "https://example.com/"  # shown with the domain, not the IP
     assert codes(result) == ["HTTP_LEFT_PINNED_IP"]
+
+
+# Page checks: mixed content and broken images on the final HTML page.
+
+PAGE = """<html><head>
+<link rel="stylesheet" href="http://cdn.test/style.css">
+<link rel="canonical" href="http://example.com/">
+<script src="http://cdn.test/app.js"></script>
+</head><body>
+<img src="/ok.png"><img src="/ok.png">
+<img src="data:image/gif;base64,R0lGOD" data-src="/lazy.jpg">
+<img src="https://example.com/missing.png">
+<img src="/html.png">
+<img src="data:image/gif;base64,R0lGOD">
+<a href="http://elsewhere.test/">a plain link is not a resource</a>
+</body></html>"""
+
+
+def page_web(page: str = PAGE, url: str = "https://example.com/") -> httpx.Client:
+    def handler(request):
+        routes = {
+            url: httpx.Response(200, html=page),
+            "https://example.com/ok.png": httpx.Response(200, headers={"Content-Type": "image/png"}),
+            "https://example.com/lazy.jpg": httpx.Response(200, headers={"Content-Type": "image/jpeg"}),
+            "https://example.com/missing.png": httpx.Response(404),
+            "https://example.com/html.png": httpx.Response(200, html="<p>soft 404</p>"),
+        }
+        return routes[str(request.url)]
+    return make_client(httpx.MockTransport(handler))
+
+
+def test_mixed_content_only_counts_loaded_resources():
+    result = HttpCheck("example.com", http=page_web()).run()
+    assert result.mixed_content == ("http://cdn.test/app.js", "http://cdn.test/style.css")  # grouped by tag
+    assert "HTTP_MIXED_CONTENT" in codes(result)
+
+
+def test_images_checked_once_with_lazy_src_and_content_type():
+    result = HttpCheck("example.com", http=page_web()).run()
+    images = {image.url: image for image in result.images}
+
+    assert list(images) == ["https://example.com/ok.png", "https://example.com/lazy.jpg",
+                            "https://example.com/missing.png", "https://example.com/html.png"]
+    assert images["https://example.com/lazy.jpg"].ok
+    assert images["https://example.com/missing.png"].problem == "404 Not Found"
+    assert images["https://example.com/html.png"].problem.endswith("not an image")
+    assert "HTTP_BROKEN_IMAGES" in codes(result)
+
+
+def test_clean_page_has_no_page_findings():
+    result = HttpCheck("example.com", http=page_web('<img src="/ok.png">')).run()
+    assert result.findings == [] and result.images[0].ok
+
+
+def test_non_html_response_is_not_parsed():
+    web = fake_web({"https://example.com/": (200, {"Content-Type": "application/json"})})
+    result = HttpCheck("example.com", http=web).run()
+    assert (result.images, result.mixed_content) == ((), ())
