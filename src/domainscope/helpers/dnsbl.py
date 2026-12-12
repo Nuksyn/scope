@@ -59,9 +59,9 @@ def query_name(ip: ipaddress.IPv4Address, zone: str) -> str:
 class BlocklistChecker:
     """Looks IPs up on DNS blocklists, all queries in parallel."""
 
-    def __init__(self, blocklists: tuple[Blocklist, ...] = DEFAULT_BLOCKLISTS):
+    def __init__(self, blocklists: tuple[Blocklist, ...] = DEFAULT_BLOCKLISTS, nameserver: str | None = None):
         self.blocklists = blocklists
-        self._resolver = DnsResolver()
+        self._resolver = DnsResolver(nameserver)
 
     def check(self, ips: tuple[str, ...]) -> tuple[BlocklistResult, ...]:
         """Every IP against every list; results ordered by IP, then by list order."""

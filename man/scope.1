@@ -104,8 +104,25 @@ shows each zone's DS and DNSKEY records. Use only one of
 .BR \-\-propagation ,
 .B \-\-dnssec
 at a time.
+.TP
+.BR \-\-resolver " \fIRESOLVER\fR"
+Ask this resolver instead of the machine's own, like
+.BR "dig @8.8.8.8" :
+an IP address, or
+.BR google ", " cloudflare ", " quad9 ", " opendns
+.RB ( local
+= the machine's own). Overrides the
+.B resolver
+setting. Not with
+.BR \-\-trace ,
+.BR \-\-propagation " or " \-\-dnssec ,
+which choose their own servers.
 .SS ptr \fIip\fR
 Reverse DNS name of an IPv4 or IPv6 address. A missing PTR is information only.
+Takes
+.B \-\-resolver
+like
+.BR dns .
 .SS whois \fItarget\fR
 For a domain: registrar, dates, registry statuses, nameservers and abuse contact, via RDAP;
 classic WHOIS (raw text) when the TLD has no RDAP server. A subdomain is looked up as its
@@ -185,6 +202,11 @@ every port above, once
 .SS email \fIdomain\fR
 Mail setup: MX, SPF (including the 10\-lookup limit across includes), DMARC, DKIM at a list
 of known selectors, and the MX servers' IPv4 addresses on six DNS blocklists.
+Takes
+.B \-\-resolver
+like
+.B dns
+(Spamhaus and Barracuda refuse queries from public resolvers).
 Each DKIM key is marked
 .B confirmed
 (its CNAME points to the provider),
@@ -240,6 +262,9 @@ warn when a certificate expires within this many days (default 14)
 .TP
 .B user_agent
 HTTP User-Agent for http and whois, e.g. a browser's, for sites that block unknown clients (default DomainScope/\fIversion\fR)
+.TP
+.B resolver
+resolver for dns, ptr and email: an IP or google, cloudflare, quad9, opendns (default empty: the machine's own)
 .RE
 .TP
 .I ~/.local/state/domainscope/log/errors.log

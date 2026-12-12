@@ -20,6 +20,7 @@ class Config:
     domain_expiry_warn_days: int = 30  # whois warns when the domain expires sooner than this
     ssl_expiry_warn_days: int = 14     # ssl warns when the certificate expires sooner than this
     user_agent: str = ""               # HTTP User-Agent; empty = DomainScope/<version>
+    resolver: str = ""                 # dns/ptr/email resolver: an IP or google/cloudflare/quad9/opendns; empty = own
 
     @classmethod
     def load(cls, path: Path) -> "Config":

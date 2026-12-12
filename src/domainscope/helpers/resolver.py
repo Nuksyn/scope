@@ -1,5 +1,6 @@
 import logging
 from dataclasses import dataclass
+from ipaddress import ip_address
 
 import dns.exception
 import dns.name
@@ -11,9 +12,26 @@ from domainscope.exceptions import (
     DnsNxDomainError,
     DnsTimeoutError,
     DnsNoNameserversError,
+    InvalidIpError,
 )
 
 TIMEOUT_SECONDS = 5.0
+# Well-known public resolvers (name -> IP); "Local" (None) is the machine's own. Used by
+# --propagation (all of them) and --resolver (one, by name or IP).
+PUBLIC_RESOLVERS = {"Local": None, "Google": "8.8.8.8", "Cloudflare": "1.1.1.1",
+                    "Quad9": "9.9.9.9", "OpenDNS": "208.67.222.222"}
+
+
+def nameserver_for(choice: str) -> str | None:
+    """--resolver / the `resolver` setting -> the IP to ask; "" (or "local") = the machine's own resolver."""
+    by_name = {name.lower(): ip for name, ip in PUBLIC_RESOLVERS.items()}
+    if not choice or choice.lower() in by_name:
+        return by_name.get(choice.lower())
+    try:
+        return str(ip_address(choice))
+    except ValueError:
+        names = ", ".join(name for name in by_name if name != "local")
+        raise InvalidIpError(f"resolver {choice!r} is not an IP address or one of: {names}") from None
 
 logger = logging.getLogger(__name__)
 

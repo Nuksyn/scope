@@ -291,3 +291,32 @@ def test_config_quit_writes_nothing(wizard, config_file):
     wizard.return_value.run.return_value = None
     assert "Nothing saved" in runner.invoke(app, ["config"]).output
     assert not config_file.exists()
+
+
+@patch("dns.resolver.Resolver")
+def test_dns_resolver_flag_asks_that_server(mock_resolver):
+    mock_resolver.return_value.resolve.side_effect = fake_resolve
+    result = runner.invoke(app, ["dns", "example.com", "-t", "A", "--resolver", "cloudflare"])
+    assert result.exit_code == 0
+    mock_resolver.assert_called_once_with(configure=False)  # not the machine's own resolvers
+    assert mock_resolver.return_value.nameservers == ["1.1.1.1"]
+    assert "[*] Resolver :: 1.1.1.1" in result.output
+
+
+@patch("dns.resolver.Resolver")
+def test_resolver_setting_and_flag_override(mock_resolver, config_file):
+    mock_resolver.return_value.resolve.side_effect = fake_resolve
+    config_file.write_text('resolver = "9.9.9.9"\n')
+    runner.invoke(app, ["ptr", "1.2.3.4"])
+    assert mock_resolver.return_value.nameservers == ["9.9.9.9"]
+    runner.invoke(app, ["ptr", "1.2.3.4", "--resolver", "local"])  # the flag wins: back to the machine's own
+    mock_resolver.assert_called_with(configure=True)
+
+
+@pytest.mark.parametrize("args", [
+    ["dns", "example.com", "--resolver", "nope"],
+    ["email", "example.com", "--resolver", "8.8.8"],
+    ["dns", "example.com", "--trace", "--resolver", "8.8.8.8"],
+])
+def test_bad_resolver_use_exits_2(args):
+    assert runner.invoke(app, args).exit_code == 2

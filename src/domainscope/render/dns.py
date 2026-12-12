@@ -20,6 +20,8 @@ def render_dns(result: DnsResult, printer: Printer,
         return  # e.g. NXDOMAIN: the finding already explains it, there are no records
 
     with printer.section("DNS Records"):
+        if result.resolver:
+            printer.line("Resolver", result.resolver, status=Status.INFO)
         for record_set in result.records:
             ttl = f"  (TTL {record_set.ttl}s)" if verbosity >= 1 else ""
             for value in record_set.values:

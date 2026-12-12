@@ -7,10 +7,11 @@ import dns.rdatatype
 import dns.rrset
 import pytest
 
-from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES, PUBLIC_RESOLVERS, RecordSet
-from domainscope.helpers.resolver import DnsResolver
+from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES, RecordSet
+from domainscope.helpers.resolver import DnsResolver, PUBLIC_RESOLVERS, nameserver_for
 from domainscope.exceptions import (
     InvalidDomainError,
+    InvalidIpError,
     InvalidRecordTypeError,
     DnsError,
     DnsNxDomainError,
@@ -167,3 +168,16 @@ def test_propagation_disagreement_ignores_order_and_failures():
         result = DnsCheck("example.com").propagation(("A",))
     assert [f.code for f in result.findings] == ["DNS_RESOLVERS_DISAGREE"]
     assert {a.resolver: a.summary for a in result.propagation}["OpenDNS"] == "NXDOMAIN"
+
+
+@pytest.mark.parametrize("choice, expected", [
+    ("", None), ("local", None), ("Google", "8.8.8.8"), ("OPENDNS", "208.67.222.222"),
+    ("1.1.1.1", "1.1.1.1"), ("2606:4700:4700:0::1111", "2606:4700:4700::1111"),
+])
+def test_nameserver_for(choice, expected):
+    assert nameserver_for(choice) == expected
+
+
+def test_nameserver_for_rejects_junk():
+    with pytest.raises(InvalidIpError, match="google, cloudflare, quad9, opendns"):
+        nameserver_for("8.8.8")

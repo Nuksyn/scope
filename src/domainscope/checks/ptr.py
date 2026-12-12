@@ -21,14 +21,14 @@ class PtrResult:
 class PtrCheck:
     """Reverse DNS (PTR) lookup for an IPv4 or IPv6 address."""
 
-    def __init__(self, target: Target | str):
+    def __init__(self, target: Target | str, nameserver: str | None = None):
         if isinstance(target, str):
             target = Target.parse(target)
         if not isinstance(target, IPTarget):
             raise InvalidIpError(f"{target.host} is not an IP address; PTR records belong to IPs "
                                  "(for a domain's records use the dns command)")
         self.target = target
-        self._resolver = DnsResolver()
+        self._resolver = DnsResolver(nameserver)  # None = the machine's own resolver
 
     def run(self) -> PtrResult:
         result = PtrResult(self.target)

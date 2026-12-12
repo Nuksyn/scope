@@ -11,14 +11,11 @@ from domainscope.exceptions import (
 )
 from domainscope.helpers.dnssec import DnssecChain, ZoneSecurity, BOGUS, INSECURE
 from domainscope.helpers.findings import Finding, Severity
-from domainscope.helpers.resolver import DnsResolver, RecordSet
+from domainscope.helpers.resolver import DnsResolver, RecordSet, PUBLIC_RESOLVERS
 from domainscope.helpers.target import Target, DomainTarget
 from domainscope.helpers.trace import DnsTracer, TraceStep
 
 DEFAULT_TYPES = ("A", "AAAA", "CNAME", "MX", "NS", "TXT", "DS", "CAA")
-# --propagation: the machine's own resolver plus well-known public ones (name -> IP; None = own)
-PUBLIC_RESOLVERS = {"Local": None, "Google": "8.8.8.8", "Cloudflare": "1.1.1.1",
-                    "Quad9": "9.9.9.9", "OpenDNS": "208.67.222.222"}
 
 
 @dataclass(frozen=True)
@@ -42,6 +39,7 @@ class ResolverAnswer:
 class DnsResult:
     """What DnsCheck.run() found. Types with no records are simply absent."""
     target: DomainTarget
+    resolver: str | None = None  # --resolver: the IP asked (None = the machine's own)
     records: list[RecordSet] = field(default_factory=list)
     trace: tuple[TraceStep, ...] = ()  # --trace: every server asked, root first
     propagation: tuple[ResolverAnswer, ...] = ()  # --propagation: per type, per resolver
@@ -54,19 +52,21 @@ class DnsResult:
 class DnsCheck:
     """Looks up DNS records for one domain, any record type."""
 
-    def __init__(self, target: Target | str):
+    def __init__(self, target: Target | str, nameserver: str | None = None):
+        """nameserver: ask this resolver IP instead of the machine's own (normal lookups only)."""
         if isinstance(target, str):
             target = Target.parse(target)
         if not isinstance(target, DomainTarget):
             raise InvalidDomainError(f"{target.host} is an IP address; DNS records belong "
                                      "to domain names (for reverse DNS use the ptr command)")
         self.target = target
-        self._resolver = DnsResolver()
+        self.nameserver = nameserver
+        self._resolver = DnsResolver(nameserver)
 
     def run(self, types: tuple[str, ...] = DEFAULT_TYPES) -> DnsResult:
         """Query each record type; one failed type never stops the others."""
         rdtypes = [self._to_rdtype(rtype) for rtype in types]  # bad input fails before any query
-        result = DnsResult(self.target)
+        result = DnsResult(self.target, resolver=self.nameserver)
         for rdtype in rdtypes:
             rtype = dns.rdatatype.to_text(rdtype)
             try:

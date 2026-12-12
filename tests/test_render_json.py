@@ -22,6 +22,7 @@ def test_dns_result_as_json():
     )
     assert json.loads(render_json(result)) == {
         "target": "example.com",
+        "resolver": None,
         "records": [{"rtype": "A", "ttl": 300, "values": ["1.2.3.4"]}],
         "trace": [],
         "propagation": [],

@@ -19,6 +19,7 @@ from domainscope.helpers.findings import Severity
 from domainscope.helpers.http import set_user_agent
 from domainscope.helpers.log import default_log_path, setup_logging, size_warning
 from domainscope.helpers.printer import Printer
+from domainscope.helpers.resolver import nameserver_for
 from domainscope.helpers.wizard import ConfigWizard
 from domainscope.helpers.target import Target, IPTarget
 from domainscope.render.deepscan import render_deepscan
@@ -69,6 +70,13 @@ VERBOSE = typer.Option(0, "--verbose", "-v", count=True, help="More detail (-v a
 NO_FINDINGS = typer.Option(False, "--no-findings", help="Hide the findings section.")
 JSON = typer.Option(False, "--json", help="Machine-readable output (always includes findings).")
 PIN_IP = typer.Option(None, "--ip", help="Connect to this IP, but still send and verify the domain.")
+RESOLVER = typer.Option(None, "--resolver",
+                        help="Ask this resolver: an IP, or google, cloudflare, quad9, opendns (default: yours).")
+
+
+def _nameserver(config: Config, choice: str | None) -> str | None:
+    """--resolver wins over the `resolver` setting; raises InvalidIpError for a bad value."""
+    return nameserver_for(choice if choice is not None else config.resolver)
 
 
 def _report(config: Config, result, render, verbose: int, no_findings: bool, as_json: bool,
@@ -98,15 +106,19 @@ def dns(
                                      help="Ask your resolver and public ones (Google, Cloudflare, Quad9, OpenDNS) "
                                           "and compare. Default type: A."),
     dnssec: bool = typer.Option(False, "--dnssec", help="Check the DNSSEC chain of trust from the root down."),
+    resolver: str | None = RESOLVER,
     verbose: int = VERBOSE,
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
 ):
     """Look up a domain's DNS records."""
     try:
-        check = DnsCheck(domain)
-        if trace + propagation + dnssec > 1:  # bools add up as 0/1
+        modes = trace + propagation + dnssec  # bools add up as 0/1
+        if modes > 1:
             raise typer.BadParameter("use only one of --trace, --propagation, --dnssec")
+        if modes and resolver is not None:  # they pick their own servers; the setting is simply not used
+            raise typer.BadParameter("--resolver works only for normal lookups, not --trace/--propagation/--dnssec")
+        check = DnsCheck(domain, None if modes else _nameserver(ctx.obj, resolver))
         if dnssec:
             result = check.dnssec()
         elif trace:
@@ -124,13 +136,14 @@ def dns(
 def ptr(
     ctx: typer.Context,
     ip: str = typer.Argument(..., help="IPv4 or IPv6 address."),
+    resolver: str | None = RESOLVER,
     verbose: int = VERBOSE,
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
 ):
     """Look up an IP's reverse DNS (PTR) name."""
     try:
-        result = PtrCheck(ip).run()
+        result = PtrCheck(ip, _nameserver(ctx.obj, resolver)).run()
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
     _report(ctx.obj, result, render_ptr, verbose, no_findings, as_json)
@@ -232,13 +245,14 @@ def port(
 def email(
     ctx: typer.Context,
     domain: str = typer.Argument(..., help="Domain or URL."),
+    resolver: str | None = RESOLVER,
     verbose: int = VERBOSE,
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
 ):
     """Check a domain's mail setup: MX, SPF, DKIM, DMARC and blocklists."""
     try:
-        check = EmailCheck(domain)
+        check = EmailCheck(domain, nameserver=_nameserver(ctx.obj, resolver))
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
     _report(ctx.obj, check.run(), render_email, verbose, no_findings, as_json)

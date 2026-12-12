@@ -84,14 +84,16 @@ def load_selectors() -> tuple[Selector, ...]:
 class EmailCheck:
     """Checks a domain's mail DNS: MX, SPF (with its lookup limit), DMARC and DKIM."""
 
-    def __init__(self, target: Target | str, selectors: tuple[Selector, ...] | None = None):
+    def __init__(self, target: Target | str, selectors: tuple[Selector, ...] | None = None,
+                 nameserver: str | None = None):
         if isinstance(target, str):
             target = Target.parse(target)
         if not isinstance(target, DomainTarget):
             raise InvalidDomainError(f"{target.host} is an IP address; mail records belong to domains")
         self.target = target
         self._selectors = selectors if selectors is not None else load_selectors()
-        self._resolver = DnsResolver()
+        self.nameserver = nameserver  # None = the machine's own resolver
+        self._resolver = DnsResolver(nameserver)
 
     def run(self) -> EmailResult:
         result = EmailResult(self.target)
@@ -261,7 +263,7 @@ class EmailCheck:
             for ip in records.values if records else ():
                 if ip not in ips:
                     ips.append(ip)
-        result.blocklists = BlocklistChecker().check(tuple(ips))
+        result.blocklists = BlocklistChecker(nameserver=self.nameserver).check(tuple(ips))
         for listing in result.blocklists:
             if listing.status is ListingStatus.LISTED:
                 result.findings.append(Finding(
