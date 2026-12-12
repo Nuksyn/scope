@@ -171,7 +171,7 @@ REPL mode, batch/bulk domain input, caching, expiry watch/alerting, diff/history
   - bundled files via `importlib.resources` (no `__file__` path tricks);
   - all user files (config, logs, data) via `platformdirs`;
   - version read with `importlib.metadata`;
-  - `requires-python = ">=3.11"` (needed for `tomllib`).
+  - `requires-python = ">=3.13"`: CI tests 3.13 and every newer stable version, so nothing older is claimed.
 - Develop with an editable install (`pip install -e .`).
 - **Install method, decided at release:** `uv tool install` as the primary path (user-level, can download its own Python), `pipx` compatible, PyInstaller binaries as a fallback if uv is blocked. Requires one test on a real locked-down machine. Later, a CI matrix (Windows/macOS/Linux) tests installation automatically.
 
@@ -192,10 +192,10 @@ REPL mode, batch/bulk domain input, caching, expiry watch/alerting, diff/history
   - no real network;
   - no terminal-size or OS assumptions;
   - passing on Linux, macOS and Windows.
-- CI runs on every push and pull request. Planned (set up once the first real test exists):
-  - a local git **pre-commit hook** that runs pytest and blocks the commit on failure;
-  - **GitHub Actions** CI running pytest on Linux, macOS and Windows;
-  - a **branch protection** rule on `master` requiring CI to pass before merging.
+- CI runs on every push and pull request:
+  - a tracked **pre-commit hook** in `.githooks/` runs pytest and blocks the commit on failure (enable once per clone: `git config core.hooksPath .githooks`);
+  - **GitHub Actions** (`.github/workflows/tests.yml`) runs pytest on Linux, macOS and Windows × Python 3.13, 3.14, 3.15 (add new stable versions as they come out);
+  - a **branch protection** rule on `master` requires all those CI jobs to pass, admins included.
 - `tests/` sits alongside `src/`, not inside it (`pytest` finds it automatically).
 - **Test style: pytest is the main framework.** For practice, roughly 1 in 8 test files (a 7:1 ratio) is written in `unittest` style (`TestCase`, `setUp`, `self.assert*`); pytest runs both. Claude suggests which file gets the unittest treatment.
 - **Mocking: `unittest.mock`** (`patch` + `return_value`/`side_effect`) for dns, ssl, whois and every other network call. Reconsider a dedicated httpx mocker (`respx` or `pytest-httpx`) when building `http`. No `vcr.py`/recorded cassettes (they'd commit real response data).
