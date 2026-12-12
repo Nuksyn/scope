@@ -11,6 +11,7 @@ from domainscope.cli import app
 from domainscope.helpers.http import make_client
 from tests.cert_fakes import make_cert
 from tests.rdap_fakes import transport
+from tests.test_port import ADDRESSES, fake_socket
 from tests.test_dns import fake_resolve
 
 runner = CliRunner()
@@ -160,3 +161,40 @@ def test_http_command(mock_client):
 @pytest.mark.parametrize("args", [["http", "example.com", "--ip", "nope"], ["http", "1.1.1.0/24"]])
 def test_http_bad_input_exits_2(args):
     assert runner.invoke(app, args).exit_code == 2
+
+
+@patch("socket.getaddrinfo", return_value=ADDRESSES)
+@patch("socket.create_connection", return_value=fake_socket())
+def test_port_defaults_to_web_preset(mock_connect, mock_getaddrinfo):
+    result = runner.invoke(app, ["port", "example.com"])
+
+    assert result.exit_code == 0  # open/closed/filtered ports are data, not problems
+    assert [call.args[0][1] for call in mock_connect.call_args_list] == [80, 443, 8080, 8443]
+    assert "[+] 443 (https)" in result.output
+
+
+@patch("socket.getaddrinfo", return_value=ADDRESSES)
+@patch("socket.create_connection", side_effect=ConnectionRefusedError())
+def test_port_ports_then_presets_json(mock_connect, mock_getaddrinfo):
+    result = runner.invoke(app, ["port", "example.com", "2222", "--preset", "ssh-ftp", "--json"])
+
+    assert result.exit_code == 0
+    data = json.loads(result.output)
+    assert data["ip"] == "192.0.2.10"
+    assert [(p["port"], p["state"]) for p in data["ports"]] == [(2222, "CLOSED"), (22, "CLOSED"), (21, "CLOSED")]
+
+
+@patch("socket.getaddrinfo", side_effect=OSError("no such host"))
+def test_port_lookup_failure_exits_1(mock_getaddrinfo):
+    result = runner.invoke(app, ["port", "nope.example"])
+
+    assert result.exit_code == 1
+    assert "PORT_LOOKUP_FAILED" in result.output
+
+
+@pytest.mark.parametrize("args", [["port", "example.com", "--preset", "nope"], ["port", "example.com", "0"],
+                                  ["port", "example.com", "65536"], ["port", "1.1.1.0/24"]])
+@patch("socket.create_connection")
+def test_port_bad_input_exits_2(mock_connect, args):
+    assert runner.invoke(app, args).exit_code == 2
+    mock_connect.assert_not_called()

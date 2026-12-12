@@ -1,0 +1,45 @@
+from domainscope.checks.port import PortResult, PortStatus, PortState
+from domainscope.helpers.printer import Printer, Status
+from domainscope.render.findings import render_findings
+
+STATE_STATUS = {
+    PortState.OPEN: Status.OK,
+    PortState.CLOSED: Status.ABSENT,
+    PortState.FILTERED: Status.WARN,
+}
+
+# Only for the label, so the user sees what usually runs there (the port may serve anything).
+SERVICES = {
+    21: "ftp", 22: "ssh", 25: "smtp", 80: "http", 110: "pop3", 143: "imap", 443: "https",
+    465: "smtps", 587: "submission", 993: "imaps", 995: "pop3s", 1433: "mssql", 3306: "mysql",
+    5432: "postgresql", 6379: "redis", 8080: "http-alt", 8443: "https-alt", 27017: "mongodb",
+}
+
+
+def render_port(result: PortResult, printer: Printer,
+                verbosity: int = 0, show_findings: bool = True) -> None:
+    """Print a PortResult: findings, then the tested IP and one row per port."""
+    render_findings(printer, result.findings, show_findings)
+    if result.error is not None:
+        return
+
+    with printer.section("Ports"):
+        printer.line("IP", result.ip)
+        for port in result.ports:
+            printer.line(_label(port.port), _value(port, verbosity), status=STATE_STATUS[port.state])
+
+
+def _label(port: int) -> str:
+    """'443 (https)', or just '12345' for ports not in SERVICES."""
+    service = SERVICES.get(port)
+    return f"{port} ({service})" if service else str(port)
+
+
+def _value(port: PortStatus, verbosity: int) -> str:
+    """'open: SSH-2.0-OpenSSH_9.6', 'closed', 'filtered (timed out)' with -v."""
+    value = port.state.value
+    if port.banner:
+        value += f": {port.banner}"
+    if verbosity >= 1 and port.reason:
+        value += f" ({port.reason})"
+    return value

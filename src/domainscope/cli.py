@@ -6,6 +6,7 @@ import typer
 
 from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES
 from domainscope.checks.http import HttpCheck
+from domainscope.checks.port import PortCheck, PRESETS
 from domainscope.checks.ptr import PtrCheck
 from domainscope.checks.ssl import SslCheck
 from domainscope.checks.whois import DomainWhoisCheck, IpWhoisCheck
@@ -18,6 +19,7 @@ from domainscope.helpers.target import Target, IPTarget
 from domainscope.render.dns import render_dns
 from domainscope.render.http import render_http
 from domainscope.render.json import render_json
+from domainscope.render.port import render_port
 from domainscope.render.ptr import render_ptr
 from domainscope.render.ssl import render_ssl
 from domainscope.render.whois import render_domain_whois, render_ip_whois
@@ -167,3 +169,29 @@ def _pin_ip(value: str | None):
         return ip_address(value) if value else None
     except ValueError as e:
         raise typer.BadParameter(str(e), param_hint="--ip")
+
+
+@app.command()
+def port(
+    ctx: typer.Context,
+    target: str = typer.Argument(..., help="Domain, URL or IP address."),
+    ports: list[int] | None = typer.Argument(None, min=1, max=65535, help="TCP ports to test, e.g. 22 3306."),
+    presets: list[str] | None = typer.Option(
+        None, "--preset", help=f"Port group (repeatable): {', '.join(PRESETS)}. Default: web, if no ports are given."),
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Test which TCP ports are open, closed or filtered, and show service banners."""
+    if not ports and not presets:
+        presets = ["web"]
+    unknown = [name for name in presets or [] if name not in PRESETS]
+    if unknown:
+        raise typer.BadParameter(f"unknown preset {unknown[0]!r}; choose from {', '.join(PRESETS)}",
+                                 param_hint="--preset")
+    all_ports = (*(ports or []), *(number for name in presets or [] for number in PRESETS[name]))
+    try:
+        check = PortCheck(target, all_ports)
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    _report(ctx.obj, check.run(), render_port, verbose, no_findings, as_json)
