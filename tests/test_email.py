@@ -3,7 +3,7 @@ from unittest.mock import patch
 import dns.rdatatype
 import pytest
 
-from domainscope.checks.email import EmailCheck, Selector, load_selectors, WILDCARD_PROBE
+from domainscope.checks.email import EmailCheck, Selector, load_selectors, WILDCARD_PROBE, _under
 from domainscope.exceptions import DnsNxDomainError, DnsTimeoutError, InvalidDomainError
 from domainscope.helpers.dnsbl import Blocklist, BlocklistResult, ListingStatus
 from domainscope.helpers.resolver import RecordSet
@@ -168,3 +168,13 @@ def test_bundled_selector_file_loads():
     selectors = load_selectors()
     assert {"google", "selector1", "k1"} <= {selector.name for selector in selectors}
     assert all(isinstance(selector.cname_suffixes, tuple) for selector in selectors)
+
+
+@pytest.mark.parametrize("name, suffix, expected", [
+    ("x.onmicrosoft.com.", "onmicrosoft.com", True),   # trailing dot from DNS
+    ("onmicrosoft.com", "onmicrosoft.com", True),
+    ("xonmicrosoft.com", "onmicrosoft.com", False),     # not a subdomain
+    ("DKIM.MCSV.NET", "mcsv.net", True),
+])
+def test_suffix_match_respects_dot_boundaries(name, suffix, expected):
+    assert _under(name, suffix) is expected

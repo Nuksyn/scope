@@ -321,11 +321,17 @@ def _qualifier(all_term: str | None) -> str | None:
 
 def _confidence(selector: Selector, cname: str | None, result: EmailResult) -> str:
     """How sure we are the key belongs to the selector's provider (see data/dkim_selectors.toml)."""
-    if cname and any(cname.endswith(suffix) for suffix in selector.cname_suffixes):
+    if cname and any(_under(cname, suffix) for suffix in selector.cname_suffixes):
         return "confirmed"
     mx_hosts = [host for _, host in result.mx]
     spf_includes = result.spf.includes if result.spf else ()
-    if any(host.endswith(suffix) for host in mx_hosts for suffix in selector.mx_suffixes) or \
-            any(include.endswith(suffix) for include in spf_includes for suffix in selector.spf_includes):
+    if any(_under(host, suffix) for host in mx_hosts for suffix in selector.mx_suffixes) or \
+            any(_under(include, suffix) for include in spf_includes for suffix in selector.spf_includes):
         return "consistent"
     return "name only"
+
+
+def _under(name: str, suffix: str) -> bool:
+    """True when name is suffix or a subdomain of it: x.onmicrosoft.com yes, xonmicrosoft.com no."""
+    name, suffix = name.rstrip(".").lower(), suffix.rstrip(".").lower()
+    return name == suffix or name.endswith("." + suffix)
