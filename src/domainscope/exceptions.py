@@ -88,3 +88,7 @@ class PortError(DomainScopeError):
 
 class PortLookupError(PortError):
     """The host name didn't resolve to an IP address."""
+
+
+class ConnectError(DomainScopeError):
+    """`scope connect` couldn't open the session (refused, timed out, TLS failed)."""

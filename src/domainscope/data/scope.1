@@ -184,10 +184,19 @@ request after a change is often a MISS; a working cache answers HIT after that.
 lists every request.
 .SS port \fItarget\fR [\fIports\fR...]
 Tests TCP ports: open, closed (refused) or filtered (no answer), with the first banner line
-the service sends. IPv4 is used when the host has an A record. Closed ports are data, not
-problems. Ports and presets combine; with neither, the
+the service sends, and a summary (e.g. 2 open, 4 filtered). Closed and filtered ports are marked
+.B [\-]
+(normal behind a firewall), not as problems. IPv4 is used when the host has an A record; filtered
+ports wait 3 s. Ports (as arguments or
+.BR \-\-ports )
+and presets combine; with neither, the
 .B web
 preset is used.
+.TP
+.BR \-p ", " \-\-ports " \fILIST\fR"
+Ports as a comma list with ranges, e.g.
+.BR 22,80,443,8000\-8010
+(at most 1000 per run).
 .TP
 .BI \-\-preset " NAME"
 A port group (repeatable):
@@ -223,6 +232,12 @@ A port group (repeatable):
 .B all
 every port above, once
 .RE
+.IP
+.B \-\-preset mail
+on its own (no other ports or presets) tests the domain's mail server: the MX host with the lowest
+preference, shown as
+.BR "Mail server" .
+With no MX records, the domain itself.
 .SS email \fIdomain\fR
 Mail setup: MX, SPF (including the 10\-lookup limit across includes), DMARC, DKIM at a list
 of known selectors, and the MX servers' IPv4 addresses on six DNS blocklists.
@@ -257,6 +272,22 @@ Edit the settings under
 in an arrow\-key menu, then save them to
 .IR config.toml .
 Saving rewrites the whole file, so comments in it are lost.
+.SS connect \fIhost\fR \fIport\fR
+An interactive TCP session, like
+.BR telnet :
+each line you type is sent (with CRLF), and everything the server sends is shown, without terminal
+control characters. Waits up to 1.5 s for a greeting before sending (mail servers reject clients that
+talk first), so piped input works too. Quit with Ctrl+D (Windows: Ctrl+Z, Enter); the session also
+ends when the server closes it.
+.TP
+.B \-\-tls
+Start with TLS, like
+.BR "openssl s_client" ,
+for 443, 465, 993, 995. The certificate is checked; if it isn't trusted the session still opens and
+says why.
+.TP
+.B \-\-starttls
+SMTP (25, 587): the greeting, EHLO and STARTTLS are done for you, then TLS starts; send EHLO again.
 .SS update (no arguments)
 Install the newest release from GitHub (tags named v\fIX.Y.Z\fR) with uv, for copies installed with
 .IR install.sh .
@@ -403,6 +434,24 @@ Specific ports.
 .TP
 .B scope port example.com \-\-preset cpanel \-\-preset mail
 Panel and mail ports.
+.TP
+.B scope port example.com \-p 22,80,443,8000\-8010
+A list of ports, with a range.
+.TP
+.B scope port example.com \-\-preset mail
+Mail ports on the domain's mail server (its MX), not on the website's server.
+.TP
+.B scope connect mail.example.com 25
+Talk SMTP by hand: type EHLO test, MAIL FROM:<a@example.com>, QUIT.
+.TP
+.B scope connect mail.example.com 587 \-\-starttls
+The same over TLS on the submission port, e.g. to test AUTH.
+.TP
+.B scope connect mail.example.com 993 \-\-tls
+IMAP over TLS: type a1 CAPABILITY.
+.TP
+.B scope connect example.com 80
+Send an HTTP request by hand: GET / HTTP/1.1, Host: example.com, then an empty line.
 .SS Mail
 .TP
 .B scope email example.com

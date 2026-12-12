@@ -2,6 +2,7 @@
 from importlib.metadata import version
 from ipaddress import ip_address
 import os
+import sys
 
 import typer
 
@@ -14,8 +15,9 @@ from domainscope.checks.ptr import PtrCheck
 from domainscope.checks.recon import ReconCheck
 from domainscope.checks.ssl import SslCheck
 from domainscope.checks.whois import DomainWhoisCheck, IpWhoisCheck
-from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, ConfigError
+from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, ConfigError, ConnectError
 from domainscope.helpers.config import Config, default_config_path
+from domainscope.helpers.connect import Connection, run_session, TLS_PORTS
 from domainscope.helpers.findings import Severity
 from domainscope.helpers.http import set_user_agent
 from domainscope.helpers.log import default_log_path, setup_logging, size_warning
@@ -345,4 +347,33 @@ def update():
         return
     typer.echo(f"[*] Installing {tag} ...")
     os.execv(command[0], command)  # becomes uv (this process ends), so nothing of the old version is running
+
+
+@app.command()
+def connect(
+    target: str = typer.Argument(..., help="Host name or IP address."),
+    port: int = typer.Argument(..., min=1, max=65535, help="TCP port, e.g. 25, 110, 143, 80."),
+    tls: bool = typer.Option(False, "--tls", help="Start with TLS, like openssl s_client (465, 993, 995, 443)."),
+    starttls: bool = typer.Option(False, "--starttls", help="SMTP: greeting, EHLO and STARTTLS, then TLS (25, 587)."),
+):
+    """Open a TCP connection and type to it, like telnet (with --tls / --starttls: like openssl s_client)."""
+    if tls and starttls:
+        raise typer.BadParameter("use either --tls or --starttls")
+    try:
+        host = Target.parse(target).host
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    connection = Connection(host, port, tls=tls, starttls=starttls)
+    try:
+        notes = connection.open()
+    except ConnectError as e:
+        typer.echo(f"[x] {e}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"[+] Connected :: {host}:{port} ({connection.ip})")
+    for note in notes:
+        typer.echo(f"[*] {note}")
+    if port in TLS_PORTS and not tls:
+        typer.echo(f"[!] Port {port} usually starts with TLS: if nothing readable comes back, retry with --tls")
+    typer.echo("[*] Type a line and press Enter to send it. Quit: Ctrl+D (Windows: Ctrl+Z, then Enter).")
+    run_session(connection, sys.stdin, sys.stdout, on_close=lambda: os._exit(0))  # exit even mid-input
 

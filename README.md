@@ -40,7 +40,8 @@ uv tool install "domainscope @ https://github.com/Nuksyn/scope/archive/master.ta
 | `scope whois <domain or IP>` | Registrar, expiry, registry statuses; network owner for an IP |
 | `scope ssl <domain>` | Trust, expiry, names covered; `--port` (STARTTLS on 25/587), `--ip` |
 | `scope http <domain>` | Redirect chain, timings, headers, cache, mixed content, broken images; `--redirects`, `--cache-test`, `--cloaking`, `--ip` |
-| `scope port <domain or IP>` | Open / closed / filtered ports, with presets (`--preset mail`, `cpanel`, …) |
+| `scope port <domain or IP>` | Open / closed / filtered ports: `-p 22,80,8000-8010`, presets (`--preset mail` tests the MX server, `cpanel`, …) |
+| `scope connect <host> <port>` | Type to a server like telnet; `--tls` / `--starttls` like `openssl s_client` (e.g. SMTP by hand) |
 | `scope email <domain>` | MX, SPF lookup limit, DMARC, DKIM, blocklists |
 | `scope ptr <IP>` | Reverse DNS |
 | `scope config` | Edit settings in a menu |

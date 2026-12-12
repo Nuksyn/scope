@@ -385,3 +385,16 @@ def test_port_lists_and_mail_server(args, use_mx, ports):
 
 def test_port_bad_list_exits_2():
     assert runner.invoke(app, ["port", "example.com", "--ports", "80-"]).exit_code == 2
+
+
+def test_connect_tls_and_starttls_exclude_each_other():
+    assert runner.invoke(app, ["connect", "example.com", "25", "--tls", "--starttls"]).exit_code == 2
+
+
+@patch("domainscope.cli.Connection")
+def test_connect_failure_exits_1(connection):
+    from domainscope.exceptions import ConnectError
+    connection.return_value.open.side_effect = ConnectError("example.com:25: Connection refused")
+    result = runner.invoke(app, ["connect", "https://example.com/", "25"])
+    assert result.exit_code == 1 and "[x] example.com:25: Connection refused" in result.stderr
+    assert connection.call_args.args[:2] == ("example.com", 25)  # a URL is reduced to its host
