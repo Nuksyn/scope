@@ -9,6 +9,7 @@ from domainscope.checks.email import EmailCheck
 from domainscope.checks.http import HttpCheck
 from domainscope.checks.port import PortCheck, PRESETS
 from domainscope.checks.ptr import PtrCheck
+from domainscope.checks.recon import ReconCheck
 from domainscope.checks.ssl import SslCheck
 from domainscope.checks.whois import DomainWhoisCheck, IpWhoisCheck
 from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, ConfigError
@@ -23,6 +24,7 @@ from domainscope.render.http import render_http
 from domainscope.render.json import render_json
 from domainscope.render.port import render_port
 from domainscope.render.ptr import render_ptr
+from domainscope.render.recon import render_recon
 from domainscope.render.ssl import render_ssl
 from domainscope.render.whois import render_domain_whois, render_ip_whois
 
@@ -64,15 +66,18 @@ JSON = typer.Option(False, "--json", help="Machine-readable output (always inclu
 PIN_IP = typer.Option(None, "--ip", help="Connect to this IP, but still send and verify the domain.")
 
 
-def _report(config: Config, result, render, verbose: int, no_findings: bool, as_json: bool) -> None:
-    """Print the result (terminal or JSON), then exit 1 if any problem was found."""
+def _report(config: Config, result, render, verbose: int, no_findings: bool, as_json: bool,
+            findings=None) -> None:
+    """Print the result (terminal or JSON), then exit 1 if any problem was found
+    (in `findings` when given, e.g. recon's combined list; else in result.findings)."""
     if as_json:
         typer.echo(render_json(result))
     else:
         printer = Printer()
         printer.target(result.target.host)
         render(result, printer, verbosity=verbose, show_findings=config.show_findings and not no_findings)
-    problems = any(finding.severity is not Severity.INFO for finding in result.findings)
+    findings = result.findings if findings is None else findings
+    problems = any(finding.severity is not Severity.INFO for finding in findings)
     raise typer.Exit(1 if problems else 0)
 
 
@@ -216,3 +221,20 @@ def email(
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
     _report(ctx.obj, check.run(), render_email, verbose, no_findings, as_json)
+
+
+@app.command()
+def recon(
+    ctx: typer.Context,
+    domain: str = typer.Argument(..., help="Domain or URL."),
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Quick full check: whois, dns, ssl and http in parallel, with root-cause findings."""
+    try:
+        check = ReconCheck(domain, ctx.obj)
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    result = check.run()
+    _report(ctx.obj, result, render_recon, verbose, no_findings, as_json, findings=result.all_findings())

@@ -10,8 +10,9 @@ from domainscope.helpers.config import Config
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.target import Target, DomainTarget
 
-# whois findings that take a domain out of DNS (or soon will)
-REGISTRATION_PROBLEMS = {"DOMAIN_ON_HOLD", "DOMAIN_EXPIRED", "DOMAIN_IN_REDEMPTION", "DOMAIN_PENDING_DELETE"}
+# whois findings that keep a domain out of DNS (or soon will)
+REGISTRATION_PROBLEMS = {"DOMAIN_AVAILABLE", "DOMAIN_ON_HOLD", "DOMAIN_EXPIRED",
+                         "DOMAIN_IN_REDEMPTION", "DOMAIN_PENDING_DELETE"}
 ADDRESS_TYPES = {"A", "AAAA", "CNAME"}
 
 
@@ -65,7 +66,7 @@ def correlate(whois: DomainWhoisResult, dns: DnsResult, ssl: SslResult, http: Ht
         findings.append(Finding(
             Severity.CRITICAL, "RECON_REGISTRATION_BLOCKS_SITE",
             f"The domain's registration ({', '.join(registration)}) explains the DNS/website failures: "
-            "fix it at the registrar first; nothing on the server will help until then."))
+            "sort it out at the registrar first; nothing on the server will help until then."))
     elif dns.error is None and site_down and not {r.rtype for r in dns.records} & ADDRESS_TYPES:
         findings.append(Finding(
             Severity.CRITICAL, "RECON_NO_ADDRESS",

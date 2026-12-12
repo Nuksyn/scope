@@ -40,6 +40,11 @@ def test_hold_explains_nxdomain():
     assert "DOMAIN_ON_HOLD" in found[0].message
 
 
+def test_unregistered_explains_nxdomain():
+    found = correlate(*results(whois_codes=("DOMAIN_AVAILABLE",), dns_error=DnsNxDomainError("nx"), records=()))
+    assert codes(found) == ["RECON_REGISTRATION_BLOCKS_SITE"]
+
+
 def test_hold_without_any_failure_is_left_to_whois():
     assert correlate(*results(whois_codes=("DOMAIN_ON_HOLD",))) == []
 

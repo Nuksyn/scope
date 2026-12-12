@@ -7,8 +7,10 @@ import pytest
 from typer.testing import CliRunner
 
 from domainscope.checks.email import EmailResult
+from domainscope.checks.recon import ReconResult
 from domainscope.checks.ssl import Handshake
 from domainscope.cli import app
+from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.http import make_client
 from domainscope.helpers.target import DomainTarget
 from tests.cert_fakes import make_cert
@@ -16,6 +18,7 @@ from tests.rdap_fakes import transport
 from tests.test_cloaking import cloaking_site
 from tests.test_port import ADDRESSES, fake_socket
 from tests.test_dns import fake_resolve
+from tests.test_recon import TARGET, results
 
 runner = CliRunner()
 
@@ -224,3 +227,18 @@ def test_email_command(mock_run):
 
 def test_email_rejects_ip():
     assert runner.invoke(app, ["email", "192.0.2.1"]).exit_code == 2
+
+
+@patch("domainscope.cli.ReconCheck.run")
+def test_recon_exit_code_counts_every_check(mock_run):
+    whois, dns, ssl, http = results()
+    http.findings.append(Finding(Severity.WARNING, "HTTP_CLIENT_ERROR", "404"))  # only the http part has a problem
+    mock_run.return_value = ReconResult(TARGET, whois, dns, ssl, http)
+    result = runner.invoke(app, ["recon", "example.com", "--json"])
+
+    assert result.exit_code == 1
+    assert json.loads(result.output)["http"]["findings"][0]["code"] == "HTTP_CLIENT_ERROR"
+
+
+def test_recon_rejects_ip():
+    assert runner.invoke(app, ["recon", "192.0.2.1"]).exit_code == 2
