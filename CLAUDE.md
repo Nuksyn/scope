@@ -192,7 +192,7 @@ REPL mode, batch/bulk domain input, caching, expiry watch/alerting, diff/history
   - no real network;
   - no terminal-size or OS assumptions;
   - passing on Linux, macOS and Windows.
-- CI runs on every push and pull request:
+- CI runs on every push and pull request (Claude wrote the workflow; the user doesn't want to write it, but wants to understand it: walk through `tests.yml` and the first run together when the user first pushes):
   - a tracked **pre-commit hook** in `.githooks/` runs pytest and blocks the commit on failure (enable once per clone: `git config core.hooksPath .githooks`);
   - **GitHub Actions** (`.github/workflows/tests.yml`) runs pytest on Linux, macOS and Windows × Python 3.13, 3.14, 3.15 (add new stable versions as they come out);
   - a **branch protection** rule on `master` requires all those CI jobs to pass, admins included.
