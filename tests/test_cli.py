@@ -6,6 +6,8 @@ import pytest
 from typer.testing import CliRunner
 
 from domainscope.cli import app
+from domainscope.helpers.http import make_client
+from tests.rdap_fakes import transport
 from tests.test_dns import fake_resolve
 
 runner = CliRunner()
@@ -91,3 +93,34 @@ def test_json_output_keeps_findings_and_exit_code(mock_resolver):
 
     assert result.exit_code == 1
     assert json.loads(result.output)["findings"][0]["code"] == "DNS_NXDOMAIN"
+
+
+@patch("domainscope.checks.whois.make_client", return_value=make_client(transport()))
+def test_whois_domain(mock_client):
+    result = runner.invoke(app, ["whois", "https://www.example.com/path"])
+
+    assert result.exit_code == 0
+    assert "Registrar  :: Example Registrar" in result.output
+
+
+@patch("dns.resolver.Resolver")
+@patch("domainscope.checks.whois.make_client", return_value=make_client(transport()))
+def test_whois_ip_json(mock_client, mock_resolver):
+    mock_resolver.return_value.resolve.side_effect = dns.resolver.NXDOMAIN()
+    result = runner.invoke(app, ["whois", "192.0.2.1", "--json"])
+
+    assert result.exit_code == 0
+    assert json.loads(result.output)["organisation"] == "Example Org"
+
+
+@patch("domainscope.checks.whois.make_client", return_value=make_client(transport()))
+def test_whois_warn_days_from_config(mock_client, config_file):
+    config_file.write_text("domain_expiry_warn_days = 100000\n")  # example.com expires in 2030
+    result = runner.invoke(app, ["whois", "example.com"])
+
+    assert result.exit_code == 1
+    assert "DOMAIN_EXPIRING" in result.output
+
+
+def test_whois_bad_input_exits_2():
+    assert runner.invoke(app, ["whois", "1.1.1.0/24"]).exit_code == 2

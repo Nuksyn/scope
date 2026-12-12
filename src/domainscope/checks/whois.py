@@ -7,13 +7,12 @@ from domainscope.checks.ptr import PtrCheck
 from domainscope.exceptions import (
     InvalidDomainError, InvalidIpError, WhoisError, WhoisNotFoundError, RdapUnsupportedError,
 )
+from domainscope.helpers.config import Config
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.http import make_client
 from domainscope.helpers.rdap import RdapClient, find_entity, vcard
 from domainscope.helpers.target import Target, DomainTarget, IPTarget
 from domainscope.helpers.whois43 import WhoisClient
-
-DEFAULT_WARN_DAYS = 30
 
 # RDAP status (lowercase, spaced) -> the finding it raises.
 STATUS_FINDINGS = {
@@ -66,7 +65,7 @@ class IpWhoisResult:
 class DomainWhoisCheck:
     """RDAP first; classic WHOIS when the TLD has no RDAP server."""
 
-    def __init__(self, target: Target | str, warn_days: int = DEFAULT_WARN_DAYS, http: httpx.Client | None = None):
+    def __init__(self, target: Target | str, warn_days: int = Config.domain_expiry_warn_days, http: httpx.Client | None = None):
         if isinstance(target, str):
             target = Target.parse(target)
         if not isinstance(target, DomainTarget):

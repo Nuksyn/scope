@@ -16,6 +16,7 @@ def default_config_path() -> Path:
 class Config:
     """User settings. Every field's default is used when the file (or the setting) is missing."""
     show_findings: bool = True
+    domain_expiry_warn_days: int = 30  # whois warns when the domain expires sooner than this
 
     @classmethod
     def load(cls, path: Path) -> "Config":

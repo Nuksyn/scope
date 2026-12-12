@@ -1,4 +1,5 @@
 from dataclasses import asdict
+from datetime import datetime
 from enum import Enum
 import json
 
@@ -14,4 +15,6 @@ def _to_json(value):
     """Called by json.dumps for anything it can't encode on its own."""
     if isinstance(value, Enum):
         return value.name        # Severity.WARNING -> "WARNING"
+    if isinstance(value, datetime):
+        return value.isoformat() # "2028-09-14T04:00:00+00:00"
     return str(value)            # errors -> their message, IPv4Address -> "1.1.1.1"

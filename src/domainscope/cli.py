@@ -5,14 +5,17 @@ import typer
 
 from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES
 from domainscope.checks.ptr import PtrCheck
+from domainscope.checks.whois import DomainWhoisCheck, IpWhoisCheck
 from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, ConfigError
 from domainscope.helpers.config import Config, default_config_path
 from domainscope.helpers.findings import Severity
 from domainscope.helpers.log import default_log_path, setup_logging, size_warning
 from domainscope.helpers.printer import Printer
+from domainscope.helpers.target import Target, IPTarget
 from domainscope.render.dns import render_dns
 from domainscope.render.json import render_json
 from domainscope.render.ptr import render_ptr
+from domainscope.render.whois import render_domain_whois, render_ip_whois
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -95,3 +98,23 @@ def ptr(
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
     _report(ctx.obj, result, render_ptr, verbose, no_findings, as_json)
+
+
+@app.command()
+def whois(
+    ctx: typer.Context,
+    target: str = typer.Argument(..., help="Domain, URL or IP address."),
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Who registered a domain (RDAP, classic WHOIS fallback), or who owns an IP's network."""
+    try:
+        parsed = Target.parse(target)
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    if isinstance(parsed, IPTarget):
+        result, render = IpWhoisCheck(parsed).run(), render_ip_whois
+    else:
+        result, render = DomainWhoisCheck(parsed, warn_days=ctx.obj.domain_expiry_warn_days).run(), render_domain_whois
+    _report(ctx.obj, result, render, verbose, no_findings, as_json)
