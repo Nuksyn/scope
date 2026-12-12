@@ -90,3 +90,19 @@ def test_no_trailing_spaces(capsys):
     lines = capsys.readouterr().out.splitlines()
     assert all(line == line.rstrip() for line in lines)
     assert "    A :: short" in lines
+
+
+def test_escape_codes_are_removed(capsys):
+    printer = Printer()
+    with printer.section("Title"):
+        printer.line("Key", "a\x1b]0;title\x07b")  # would set the window title
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "\x07" not in out and "a]0;titleb" in out
+
+
+def test_long_values_wrap_instead_of_being_cut(capsys):
+    printer = Printer()
+    with printer.section("Title"):
+        printer.line("Key", "x" * 150)
+    out = capsys.readouterr().out
+    assert "…" not in out and out.count("x") == 150
