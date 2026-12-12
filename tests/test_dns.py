@@ -3,10 +3,12 @@ from unittest.mock import patch
 
 import dns.exception
 import dns.resolver
+import dns.rdatatype
 import dns.rrset
 import pytest
 
 from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES, RecordSet
+from domainscope.helpers.resolver import DnsResolver
 from domainscope.exceptions import (
     InvalidDomainError,
     InvalidRecordTypeError,
@@ -119,3 +121,10 @@ def test_accepts_an_already_parsed_target(mock_resolver):
 def test_ip_target_is_rejected(mock_resolver, ip):
     with pytest.raises(InvalidDomainError):
         DnsCheck(ip)
+
+
+@patch("dns.resolver.Resolver")
+def test_missing_ok_turns_nxdomain_into_none_without_logging(mock_resolver, caplog):
+    mock_resolver.return_value.resolve.side_effect = dns.resolver.NXDOMAIN()
+    assert DnsResolver().lookup("nope._domainkey.example.com", dns.rdatatype.TXT, missing_ok=True) is None
+    assert caplog.text == ""

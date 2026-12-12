@@ -33,14 +33,19 @@ class DnsResolver:
         self._resolver = dns.resolver.Resolver()
         self._resolver.lifetime = TIMEOUT_SECONDS
 
-    def lookup(self, name: str | dns.name.Name, rdtype: dns.rdatatype.RdataType) -> RecordSet | None:
-        """Query one type; None if the name exists but has no records of it."""
+    def lookup(self, name: str | dns.name.Name, rdtype: dns.rdatatype.RdataType,
+               missing_ok: bool = False) -> RecordSet | None:
+        """Query one type; None if the name exists but has no records of it.
+        missing_ok: a name that doesn't exist (NXDOMAIN) is also just None, and isn't logged
+        (for probing names that usually don't exist, e.g. DKIM selectors or _dmarc)."""
         rtype = dns.rdatatype.to_text(rdtype)
         try:
             answer = self._resolver.resolve(name, rdtype)
         except dns.resolver.NoAnswer:
             return None
         except dns.exception.DNSException as e:
+            if missing_ok and isinstance(e, dns.resolver.NXDOMAIN):
+                return None  # an expected "no", not a failure: not logged
             error = self._translate(name, e)
             logger.error("%s %s lookup failed: %s", name, rtype, error, exc_info=e)
             raise error from e
