@@ -86,5 +86,5 @@ def vcard(entity: dict | None, field: str) -> str | None:
         return None
     for name, _params, _type, value, *_ in entity.get("vcardArray", ["vcard", []])[1]:
         if name == field:
-            return value if isinstance(value, str) else None
+            return value if isinstance(value, str) and value else None  # "" counts as missing
     return None
