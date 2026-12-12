@@ -10,6 +10,10 @@ class InvalidDomainError(InvalidTargetError):
     """Invalid domain"""
 
 
+class InvalidIpError(InvalidTargetError):
+    """An IP address was expected."""
+
+
 class DnsError(DomainScopeError):
     """A DNS lookup failed."""
 

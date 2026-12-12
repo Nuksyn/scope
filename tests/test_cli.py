@@ -40,3 +40,26 @@ def test_dns_bad_input_exits_2(mock_resolver, args):
 
     assert result.exit_code == 2
     mock_resolver.return_value.resolve.assert_not_called()
+
+
+@patch("dns.resolver.Resolver")
+def test_ptr_missing_is_info_so_exit_0(mock_resolver):
+    mock_resolver.return_value.resolve.side_effect = dns.resolver.NXDOMAIN()
+    result = runner.invoke(app, ["ptr", "192.0.2.1"])
+
+    assert result.exit_code == 0
+    assert "[*] Target :: 192.0.2.1" in result.output
+    assert "PTR_MISSING" in result.output
+
+
+@patch("dns.resolver.Resolver")
+def test_ptr_timeout_exits_1(mock_resolver):
+    mock_resolver.return_value.resolve.side_effect = dns.resolver.LifetimeTimeout(timeout=5.0, errors={})
+    assert runner.invoke(app, ["ptr", "192.0.2.1"]).exit_code == 1
+
+
+@pytest.mark.parametrize("bad_input", ["example.com", "1.1.1.0/24", "user@example.com"])
+@patch("dns.resolver.Resolver")
+def test_ptr_bad_input_exits_2(mock_resolver, bad_input):
+    assert runner.invoke(app, ["ptr", bad_input]).exit_code == 2
+    mock_resolver.return_value.resolve.assert_not_called()
