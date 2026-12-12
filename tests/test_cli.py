@@ -188,7 +188,7 @@ def test_port_ports_then_presets_json(mock_connect, mock_getaddrinfo):
     assert result.exit_code == 0
     data = json.loads(result.output)
     assert data["ip"] == "192.0.2.10"
-    assert [(p["port"], p["state"]) for p in data["ports"]] == [(2222, "CLOSED"), (22, "CLOSED"), (21, "CLOSED")]
+    assert [(p["port"], p["state"]) for p in data["ports"]] == [(2222, "CLOSED"), (22, "CLOSED"), (21, "CLOSED"), (990, "CLOSED")]
 
 
 @patch("socket.getaddrinfo", side_effect=OSError("no such host"))

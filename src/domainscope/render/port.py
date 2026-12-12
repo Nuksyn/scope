@@ -10,9 +10,13 @@ STATE_STATUS = {
 
 # Only for the label, so the user sees what usually runs there (the port may serve anything).
 SERVICES = {
-    21: "ftp", 22: "ssh", 25: "smtp", 80: "http", 110: "pop3", 143: "imap", 443: "https",
-    465: "smtps", 587: "submission", 993: "imaps", 995: "pop3s", 1433: "mssql", 3306: "mysql",
-    5432: "postgresql", 6379: "redis", 8080: "http-alt", 8443: "https-alt", 27017: "mongodb",
+    21: "ftp", 22: "ssh", 25: "smtp", 53: "dns", 80: "http", 110: "pop3", 143: "imap", 443: "https",
+    465: "smtps", 587: "submission", 853: "dns-over-tls", 990: "ftps", 993: "imaps", 995: "pop3s",
+    1433: "mssql", 2077: "cpanel-webdisk", 2078: "cpanel-webdisk-ssl", 2082: "cpanel", 2083: "cpanel-ssl",
+    2086: "whm", 2087: "whm-ssl", 2095: "cpanel-webmail", 2096: "cpanel-webmail-ssl",
+    2222: "directadmin / ssh-alt", 2525: "smtp-alt", 3306: "mysql", 3389: "rdp", 4190: "sieve",
+    5432: "postgresql", 5900: "vnc", 6379: "redis", 8080: "http-alt", 8443: "https-alt / plesk",
+    8447: "plesk-updates", 8880: "plesk-http", 27017: "mongodb",
 }
 
 

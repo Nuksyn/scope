@@ -6,6 +6,7 @@ import pytest
 from domainscope.checks.port import PortCheck, PortState, PRESETS
 from domainscope.exceptions import PortLookupError
 from domainscope.helpers.findings import Severity
+from domainscope.render.port import SERVICES
 
 IP = "192.0.2.10"
 ADDRESSES = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (IP, 0))]  # what getaddrinfo returns
@@ -102,7 +103,18 @@ def test_lookup_failure(mock_connect, mock_getaddrinfo):
 
 def test_presets():
     assert PRESETS["web"] == (80, 443, 8080, 8443)
-    assert PRESETS["ssh-ftp"] == (22, 21)
+    assert PRESETS["ssh-ftp"] == (22, 21, 990)
+    assert PRESETS["cpanel"][:2] == (2082, 2083)
+
+
+def test_all_preset_has_every_port_once():
+    every = {port for name, ports in PRESETS.items() if name != "all" for port in ports}
+    assert set(PRESETS["all"]) == every
+    assert len(PRESETS["all"]) == len(every)
+
+
+def test_every_preset_port_has_a_label():
+    assert set(PRESETS["all"]) <= set(SERVICES)
     assert all(1 <= port <= 65535 for ports in PRESETS.values() for port in ports)
 
 

@@ -14,11 +14,17 @@ BANNER_MAX_BYTES = 200
 MAX_WORKERS = 20
 
 PRESETS = {
-    "web": (80, 443, 8080, 8443),
-    "mail": (25, 465, 587, 110, 995, 143, 993),
+    "web": (80, 443, 8080, 8443),                          # 8080/8443: alternative HTTP/HTTPS (proxies, app servers, Plesk)
+    "cpanel": (2082, 2083, 2086, 2087, 2095, 2096, 2077, 2078),  # cPanel, WHM, webmail, Web Disk (plain, SSL)
+    "plesk": (8443, 8880, 8447),                           # panel HTTPS, panel HTTP, updates
+    "directadmin": (2222,),
+    "dns": (53, 853),                                      # TCP only: DNS over TCP, DNS over TLS
+    "mail": (25, 465, 587, 2525, 110, 995, 143, 993, 4190),
+    "ssh-ftp": (22, 21, 990),
     "db": (3306, 5432, 1433, 27017, 6379),
-    "ssh-ftp": (22, 21),
+    "remote": (3389, 5900),                                # RDP, VNC
 }
+PRESETS["all"] = tuple(dict.fromkeys(port for ports in PRESETS.values() for port in ports))  # every port above, once
 
 
 class PortState(Enum):
