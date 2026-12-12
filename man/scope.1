@@ -195,6 +195,16 @@ Each DKIM key is marked
 .BR whois ", " dns ", " ssl " and " http
 in parallel. One Findings section for all of them, root causes first (e.g. "the site is down
 because the domain is on hold"), then each check's data. Domains only.
+.SS deepscan \fIdomain\fR
+Everything
+.B recon
+does, plus the DNSSEC chain
+.RB ( "dns \-\-dnssec" ),
+propagation of A, MX and SOA
+.RB ( "dns \-\-propagation" ;
+a different SOA serial means a zone change not yet seen everywhere) and
+.BR email ,
+all in parallel, with one Findings section. Slower: allow several seconds.
 .SH EXIT STATUS
 .TP
 .B 0

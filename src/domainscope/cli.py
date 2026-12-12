@@ -4,6 +4,7 @@ from ipaddress import ip_address
 
 import typer
 
+from domainscope.checks.deepscan import DeepScanCheck
 from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES
 from domainscope.checks.email import EmailCheck
 from domainscope.checks.http import HttpCheck
@@ -19,6 +20,7 @@ from domainscope.helpers.http import set_user_agent
 from domainscope.helpers.log import default_log_path, setup_logging, size_warning
 from domainscope.helpers.printer import Printer
 from domainscope.helpers.target import Target, IPTarget
+from domainscope.render.deepscan import render_deepscan
 from domainscope.render.dns import render_dns
 from domainscope.render.email import render_email
 from domainscope.render.http import render_http
@@ -256,3 +258,19 @@ def recon(
         raise typer.BadParameter(str(e))
     result = check.run()
     _report(ctx.obj, result, render_recon, verbose, no_findings, as_json, findings=result.all_findings())
+
+
+@app.command()
+def deepscan(
+    ctx: typer.Context,
+    domain: str = typer.Argument(..., help="Domain or URL."),
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Slower full check: recon plus the DNSSEC chain, propagation (A, MX, SOA) and email."""
+    try:
+        check = DeepScanCheck(domain, ctx.obj)
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    _report(ctx.obj, check.run(), render_deepscan, verbose, no_findings, as_json)

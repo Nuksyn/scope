@@ -18,6 +18,7 @@ from tests.cert_fakes import make_cert
 from tests.rdap_fakes import transport
 from tests.test_cloaking import cloaking_site
 from tests.test_port import ADDRESSES, fake_socket
+from tests.test_deepscan import deep_result
 from tests.test_dns import fake_resolve
 from tests.test_recon import TARGET, results
 
@@ -264,3 +265,11 @@ def test_dns_trace_uses_first_type():
 def test_dns_modes_exclude_each_other():
     assert runner.invoke(app, ["dns", "example.com", "--trace", "--propagation"]).exit_code == 2
     assert runner.invoke(app, ["dns", "example.com", "--dnssec", "--trace"]).exit_code == 2
+
+
+@patch("domainscope.cli.DeepScanCheck.run")
+def test_deepscan_exit_code_counts_every_part(mock_run):
+    mock_run.return_value = deep_result()
+    result = runner.invoke(app, ["deepscan", "example.com", "--json"])
+    assert result.exit_code == 1  # EMAIL_SPF_MISSING is a warning
+    assert set(json.loads(result.output)) >= {"recon", "dnssec", "propagation", "email"}
