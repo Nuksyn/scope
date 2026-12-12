@@ -6,6 +6,7 @@ from rich.theme import Theme
 from rich.text import Text
 from rich.rule import Rule
 from rich.table import Table
+from rich.segment import Segment, Segments
 
 from domainscope.helpers.findings import Severity, Finding
 
@@ -78,7 +79,7 @@ class Printer:
             yield
         finally:
             self._header(title)
-            self._console.print(self._grid(self._rows))
+            self._print_grid(self._rows)
             self._footer()
 
     def line(self, label, value, status=None):
@@ -89,7 +90,7 @@ class Printer:
         self.line(status=Status.from_severity(finding.severity), label=finding.code, value=finding.message)
 
     def target(self, value):
-        self._console.print(self._grid([(Status.INFO, "Target", value)]))
+        self._print_grid([(Status.INFO, "Target", value)])
 
     def _grid(self, rows):
         """Builds the grid from the given rows."""
@@ -103,5 +104,20 @@ class Printer:
             grid.add_row(marker, Text(label), Text("::"), Text(str(value)))
         return grid
 
+    def _print_grid(self, rows):
+        """Print the grid without the trailing spaces Rich pads short rows with
+        (invisible in the terminal, but they end up in copied or redirected output)."""
+        segments = []
+        for line in self._console.render_lines(self._grid(rows), pad=False):
+            segments += _rstrip(line) + [Segment.line()]
+        self._console.print(Segments(segments))
 
 
+def _rstrip(line: list[Segment]) -> list[Segment]:
+    """Drop the trailing whitespace of one rendered line (a list of styled text pieces)."""
+    while line and not line[-1].text.rstrip():
+        line.pop()
+    if line:
+        last = line[-1]
+        line[-1] = Segment(last.text.rstrip(), last.style)
+    return line

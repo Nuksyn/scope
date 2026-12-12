@@ -80,3 +80,13 @@ def test_finding_order_and_values(capsys):
         printer.finding(f)
     lines = capsys.readouterr().out.splitlines()
     assert lines[1] == "[x] NGINX_DOMAIN :: Domain is not registered yet"
+
+
+def test_no_trailing_spaces(capsys):
+    printer = Printer()
+    with printer.section("Title"):
+        printer.line("A", "short")
+        printer.line("B", "a much longer value", status=Status.OK)
+    lines = capsys.readouterr().out.splitlines()
+    assert all(line == line.rstrip() for line in lines)
+    assert "    A :: short" in lines

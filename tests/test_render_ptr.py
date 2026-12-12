@@ -13,7 +13,7 @@ TARGET = IPTarget(ip_address("192.0.2.1"))
 def render(capsys, result, **options):
     """Render a result and return the printed lines, without Rich's trailing padding."""
     render_ptr(result, Printer(), **options)
-    return [line.rstrip() for line in capsys.readouterr().out.splitlines()]
+    return capsys.readouterr().out.splitlines()
 
 
 def test_one_row_per_name(capsys):

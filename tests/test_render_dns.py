@@ -14,7 +14,7 @@ TIMEOUT_FINDING = Finding(Severity.WARNING, "DNS_LOOKUP_FAILED", "Some lookups f
 def render(capsys, result, **options):
     """Render a result and return the printed lines, without Rich's trailing padding."""
     render_dns(result, Printer(), **options)
-    return [line.rstrip() for line in capsys.readouterr().out.splitlines()]
+    return capsys.readouterr().out.splitlines()
 
 
 def test_one_row_per_value(capsys):
