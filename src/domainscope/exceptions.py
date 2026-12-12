@@ -68,3 +68,11 @@ class SslTimeoutError(SslError):
 
 class SslHandshakeError(SslError):
     """The TCP connection worked but the TLS handshake didn't (e.g. no TLS on that port)."""
+
+
+class HttpError(DomainScopeError):
+    """An HTTP request failed before any response (connection, TLS, protocol)."""
+
+
+class HttpTimeoutError(HttpError):
+    """The web server didn't answer in time."""
