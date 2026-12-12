@@ -242,3 +242,12 @@ def test_recon_exit_code_counts_every_check(mock_run):
 
 def test_recon_rejects_ip():
     assert runner.invoke(app, ["recon", "192.0.2.1"]).exit_code == 2
+
+
+def test_user_agent_from_config(config_file):
+    config_file.write_text('user_agent = "Mozilla/5.0 (test)"')
+    seen = []
+    fake_network = httpx.MockTransport(lambda request: seen.append(request) or httpx.Response(200))
+    with patch("domainscope.checks.http.make_client", lambda: make_client(fake_network)):
+        runner.invoke(app, ["http", "example.com"])
+    assert seen[0].headers["User-Agent"] == "Mozilla/5.0 (test)"

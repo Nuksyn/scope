@@ -15,6 +15,7 @@ from domainscope.checks.whois import DomainWhoisCheck, IpWhoisCheck
 from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, ConfigError
 from domainscope.helpers.config import Config, default_config_path
 from domainscope.helpers.findings import Severity
+from domainscope.helpers.http import set_user_agent
 from domainscope.helpers.log import default_log_path, setup_logging, size_warning
 from domainscope.helpers.printer import Printer
 from domainscope.helpers.target import Target, IPTarget
@@ -55,6 +56,7 @@ def main(
     except ConfigError as e:
         typer.echo(f"[x] Config error: {e}", err=True)
         raise typer.Exit(2)
+    set_user_agent(ctx.obj.user_agent)
 
 
 

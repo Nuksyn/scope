@@ -192,6 +192,9 @@ warn when a domain expires within this many days (default 30)
 .TP
 .B ssl_expiry_warn_days
 warn when a certificate expires within this many days (default 14)
+.TP
+.B user_agent
+HTTP User-Agent for http and whois, e.g. a browser's, for sites that block unknown clients (default DomainScope/\fIversion\fR)
 .RE
 .TP
 .I ~/.local/state/domainscope/log/errors.log

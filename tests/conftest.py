@@ -8,7 +8,8 @@ import pytest
 def config_file(tmp_path):
     """Every test reads its own (initially missing) config file, never the real user one."""
     path = tmp_path / "config.toml"
-    with patch("domainscope.cli.default_config_path", return_value=path):
+    with patch("domainscope.cli.default_config_path", return_value=path), \
+            patch("domainscope.helpers.http._user_agent", ""):  # a config's user_agent never leaks into other tests
         yield path
 
 
