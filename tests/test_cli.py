@@ -6,9 +6,11 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
+from domainscope.checks.email import EmailResult
 from domainscope.checks.ssl import Handshake
 from domainscope.cli import app
 from domainscope.helpers.http import make_client
+from domainscope.helpers.target import DomainTarget
 from tests.cert_fakes import make_cert
 from tests.rdap_fakes import transport
 from tests.test_cloaking import cloaking_site
@@ -209,3 +211,16 @@ def test_http_cloaking_flag(mock_client):
 
     assert result.exit_code == 1
     assert "HTTP_CLOAKING" in result.output and "Search Engine View" in result.output
+
+
+@patch("domainscope.checks.email.EmailCheck.run")
+def test_email_command(mock_run):
+    mock_run.return_value = EmailResult(DomainTarget("example.com"))
+    result = runner.invoke(app, ["email", "example.com", "--json"])
+
+    assert result.exit_code == 0
+    assert json.loads(result.output)["target"] == "example.com"
+
+
+def test_email_rejects_ip():
+    assert runner.invoke(app, ["email", "192.0.2.1"]).exit_code == 2

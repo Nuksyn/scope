@@ -5,6 +5,7 @@ from ipaddress import ip_address
 import typer
 
 from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES
+from domainscope.checks.email import EmailCheck
 from domainscope.checks.http import HttpCheck
 from domainscope.checks.port import PortCheck, PRESETS
 from domainscope.checks.ptr import PtrCheck
@@ -17,6 +18,7 @@ from domainscope.helpers.log import default_log_path, setup_logging, size_warnin
 from domainscope.helpers.printer import Printer
 from domainscope.helpers.target import Target, IPTarget
 from domainscope.render.dns import render_dns
+from domainscope.render.email import render_email
 from domainscope.render.http import render_http
 from domainscope.render.json import render_json
 from domainscope.render.port import render_port
@@ -198,3 +200,19 @@ def port(
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
     _report(ctx.obj, check.run(), render_port, verbose, no_findings, as_json)
+
+
+@app.command()
+def email(
+    ctx: typer.Context,
+    domain: str = typer.Argument(..., help="Domain or URL."),
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Check a domain's mail setup: MX, SPF, DKIM, DMARC and blocklists."""
+    try:
+        check = EmailCheck(domain)
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    _report(ctx.obj, check.run(), render_email, verbose, no_findings, as_json)
