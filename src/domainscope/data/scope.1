@@ -146,8 +146,13 @@ Fetches
 .BI https:// target /
 and follows every redirect itself: status and time to first byte per hop, key headers
 .RB ( \-v :
-all). On the final HTML page: mixed content and broken images. Finds redirect loops and
-4xx/5xx answers.
+all). A Cache section shows the final response's cache headers: a cache or CDN's status
+(e.g. X\-Proxy\-Cache, X\-Cache, CF\-Cache\-Status) marked
+.B [+]
+for HIT and
+.B [!]
+for MISS or BYPASS, plus Cache\-Control, Age and Expires. On the final HTML page: mixed
+content and broken images. Finds redirect loops and 4xx/5xx answers.
 .TP
 .BI \-\-ip " IP"
 Send requests for the target's host to this IP (Host header and SNI stay the domain). A redirect
@@ -158,6 +163,12 @@ to another host uses normal DNS and is marked
 Also fetch as Googlebot and as a mobile visitor from Google search, and compare with a normal
 browser (redirect target, link domains, spam words). Finds SEO spam on hacked sites. A clean
 result is not proof: malware that checks Google's IP ranges cannot be caught this way.
+.TP
+.B \-\-cache\-test
+Request the final page 10 more times and count how many came from a cache (HIT). The first
+request after a change is often a MISS; a working cache answers HIT after that.
+.B \-v
+lists every request.
 .SS port \fItarget\fR [\fIports\fR...]
 Tests TCP ports: open, closed (refused) or filtered (no answer), with the first banner line
 the service sends. IPv4 is used when the host has an A record. Closed ports are data, not
@@ -343,6 +354,9 @@ Test the website on a specific server (e.g. the new or the old host) before or a
 .TP
 .B scope ssl example.com \-\-ip 192.0.2.10
 The certificate that server would present for example.com.
+.TP
+.B scope http example.com \-\-cache\-test
+Is the page served from cache? 10 requests, counted as HIT or MISS.
 .TP
 .B scope http example.com \-\-cloaking
 Does Google see something other than visitors do (hidden SEO spam)?

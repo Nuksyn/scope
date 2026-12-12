@@ -21,7 +21,7 @@ def test_chain_and_key_headers(capsys):
     lines = render(capsys, HttpResult(TARGET, hops=[REDIRECT, FINAL]))
     assert "[*] #0 :: 301 Moved Permanently  https://example.com/  (12 ms)" in lines
     assert "[+] #1 :: 200 OK  https://www.example.com/  (34 ms)" in lines
-    assert " server          :: nginx" in lines
+    assert " server :: nginx" in lines
     assert not any("x-request-id" in line for line in lines)
 
 
@@ -69,3 +69,28 @@ def test_cloaking_section(capsys):
     assert "    Browser   :: 200  https://example.com/" in lines
     assert "[x] Googlebot :: 200  https://example.com/  spam words: casino" in lines
     assert any("no finding doesn't prove" in line for line in lines)
+
+
+def test_cache_section_marks_hits_and_misses(capsys):
+    final = Hop("https://example.com/", 200, "OK", 5, headers=(
+        ("x-proxy-cache", "MISS"), ("cf-cache-status", "HIT"), ("x-cache-enabled", "True"),
+        ("cache-control", "max-age=600"), ("server", "nginx")))
+    lines = render(capsys, HttpResult(TARGET, hops=[final]))
+    assert "[!] x-proxy-cache   :: MISS" in lines
+    assert "[+] cf-cache-status :: HIT" in lines
+    assert "[+] x-cache-enabled :: True" in lines
+    assert "    cache-control   :: max-age=600" in lines  # a fact, no marker
+
+
+def test_no_cache_headers_is_said(capsys):
+    lines = render(capsys, HttpResult(TARGET, hops=[Hop("https://example.com/", 200, "OK", 5)]))
+    assert "[-] Cache headers :: none sent" in lines
+
+
+def test_cache_test_score_and_verbose_rows(capsys):
+    result = HttpResult(TARGET, hops=[FINAL], cache_test=(False, True, True, None))
+    lines = render(capsys, result, verbosity=1)
+    assert any(line.startswith("[+] Cache test") and line.endswith("2 of 4 requests served from cache (50%)")
+               for line in lines)
+    assert any("Request 1" in line and "MISS" in line for line in lines)
+    assert any("Request 4" in line and "no cache status" in line for line in lines)

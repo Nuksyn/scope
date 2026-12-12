@@ -25,6 +25,12 @@ IMAGE_THREADS = 8
 RESOURCE_ATTRIBUTES = {"img": "src", "script": "src", "link": "href", "iframe": "src",
                        "source": "src", "video": "src", "audio": "src", "embed": "src", "object": "data"}
 LOADED_LINK_RELS = {"stylesheet", "icon", "preload", "modulepreload"}  # <link> types that load their href
+# Headers in which a server cache or CDN says whether it served the response (HIT) or not (MISS, BYPASS...).
+CACHE_STATUS_HEADERS = ("x-proxy-cache", "x-cache", "x-cache-status", "cf-cache-status", "cache-status",
+                        "x-litespeed-cache", "x-fastcgi-cache", "x-varnish-cache", "x-drupal-cache")
+# Shown next to them: whether caching is on, and for how long / where a response may be cached.
+CACHE_POLICY_HEADERS = ("x-cache-enabled", "cache-control", "age", "expires")
+CACHE_TEST_REQUESTS = 10
 
 
 @dataclass(frozen=True)
@@ -57,6 +63,7 @@ class HttpResult:
     images: tuple[Image, ...] = ()
     views: tuple[PageView, ...] = ()     # --cloaking: what each visitor profile got
     differences: tuple[Difference, ...] = ()  # --cloaking: how each differs from a normal browser
+    cache_test: tuple[bool | None, ...] = ()  # --cache-test: per request, HIT / MISS / None (no cache header, failed)
     findings: list[Finding] = field(default_factory=list)
     error: HttpError | None = None
 
@@ -65,10 +72,11 @@ class HttpCheck:
     """GETs https://<target>/ and follows redirects itself, so every hop is timed and shown."""
 
     def __init__(self, target: Target | str, ip: IPv4Address | IPv6Address | None = None,
-                 cloaking: bool = False, http: httpx.Client | None = None):
+                 cloaking: bool = False, cache_test: bool = False, http: httpx.Client | None = None):
         self.target = Target.parse(target) if isinstance(target, str) else target
         self._ip = ip  # --ip: requests for the target's own host go here; other hosts use normal DNS
         self._cloaking = cloaking  # also fetch as Googlebot / Google visitor and compare
+        self._cache_test = cache_test  # also request the final URL CACHE_TEST_REQUESTS times, counting HITs
         self._http = http
 
     def run(self) -> HttpResult:
@@ -90,7 +98,27 @@ class HttpCheck:
                                            f"not {self._ip}."))
         if self._cloaking:
             self._check_cloaking(client, result)
+        if self._cache_test:
+            self._check_cache(client, result)
         return result
+
+    def _check_cache(self, client: httpx.Client, result: HttpResult) -> None:
+        """Request the final URL again and again: a cached page should come back as HIT after the first try."""
+        verdicts = []
+        for _ in range(CACHE_TEST_REQUESTS):
+            try:
+                hop, _body = self._fetch(client, result.hops[-1].url)
+            except HttpError:
+                verdicts.append(None)  # already logged; one failed request doesn't stop the test
+                continue
+            verdicts.append(cache_hit(hop))
+        result.cache_test = tuple(verdicts)
+        hits = verdicts.count(True)
+        if hits == 0:
+            reason = "none said HIT" if False in verdicts else "no cache header was sent"
+            result.findings.append(Finding(Severity.INFO, "HTTP_NOT_CACHED",
+                                           f"0 of {CACHE_TEST_REQUESTS} requests came from a cache ({reason}): "
+                                           "every visit is built by the site's code, which is slower."))
 
     def _follow(self, client: httpx.Client, hops: list[Hop], findings: list[Finding],
                 headers: dict | None = None) -> str | None:
@@ -210,6 +238,24 @@ class HttpCheck:
         if hop.status >= 400:
             return [Finding(Severity.WARNING, "HTTP_CLIENT_ERROR", f"The final response is {hop.status} {hop.reason}.")]
         return []
+
+
+def cache_verdict(value: str) -> bool | None:
+    """True for a cache HIT, False for a MISS (or BYPASS, EXPIRED, DYNAMIC...), None when the value doesn't say."""
+    text = value.lower()
+    if "hit" in text:  # "HIT", "TCP_HIT", "Hit from cloudfront", "ExampleCache; hit"
+        return True
+    if any(word in text for word in ("miss", "bypass", "expired", "dynamic", "stale", "uncacheable")):
+        return False
+    return None
+
+
+def cache_hit(hop: Hop) -> bool | None:
+    """The response's cache verdict: the first cache-status header that says HIT or MISS."""
+    for name, value in hop.headers:
+        if name.lower() in CACHE_STATUS_HEADERS and cache_verdict(value) is not None:
+            return cache_verdict(value)
+    return None
 
 
 def _read_html(response: httpx.Response) -> str | None:

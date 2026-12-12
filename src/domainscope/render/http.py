@@ -1,11 +1,13 @@
 from domainscope.checks.cloaking import Difference
-from domainscope.checks.http import HttpResult, Hop
+from domainscope.checks.http import (
+    HttpResult, Hop, CACHE_STATUS_HEADERS, CACHE_POLICY_HEADERS, cache_verdict,
+)
 from domainscope.helpers.printer import Printer, Status
 from domainscope.render.findings import render_findings
 
-# Shown without -v: the headers that answer "who serves this, and is it cached?"
-KEY_HEADERS = ("server", "content-type", "cache-control", "age", "x-cache", "cf-cache-status",
-               "x-proxy-cache", "via", "x-powered-by")
+# Shown without -v: the headers that answer "who serves this?" (cache headers get their own section)
+KEY_HEADERS = ("server", "content-type", "via", "x-powered-by")
+CACHE_HEADERS = CACHE_STATUS_HEADERS + CACHE_POLICY_HEADERS
 
 
 def render_http(result: HttpResult, printer: Printer,
@@ -29,6 +31,8 @@ def render_http(result: HttpResult, printer: Printer,
         with printer.section("Response Headers"):
             for name, value in headers:
                 printer.line(name, value)
+
+    _render_cache(result, printer, verbosity)
 
     images = [image for image in result.images if verbosity >= 1 or not image.ok]
     if result.mixed_content or images:
@@ -62,6 +66,42 @@ def _render_cloaking(result: HttpResult, printer: Printer, verbosity: int) -> No
         # the blind spot, always shown so a clean result isn't over-trusted
         printer.line("Note", "Malware that checks Google's real IP ranges can't be caught from here: "
                              "no finding doesn't prove the site is clean.")
+
+
+def _render_cache(result: HttpResult, printer: Printer, verbosity: int) -> None:
+    """The final response's cache headers ([+] HIT, [!] MISS), then the --cache-test score."""
+    with printer.section("Cache"):
+        headers = [(name, value) for name, value in result.hops[-1].headers if name.lower() in CACHE_HEADERS]
+        for name, value in headers:
+            printer.line(name, value, status=_cache_status(_header_verdict(name, value)))
+        if not headers:
+            printer.line("Cache headers", "none sent", status=Status.ABSENT)
+
+        if result.cache_test:
+            if verbosity >= 1:
+                for number, verdict in enumerate(result.cache_test, start=1):
+                    printer.line(f"Request {number}", {True: "HIT", False: "MISS", None: "no cache status"}[verdict],
+                                 status=_cache_status(verdict))
+            hits = result.cache_test.count(True)
+            total = len(result.cache_test)
+            printer.line("Cache test", f"{hits} of {total} requests served from cache ({hits * 100 // total}%)",
+                         status=Status.OK if hits else Status.WARN)
+
+
+def _header_verdict(name: str, value: str) -> bool | None:
+    """Good (True) / bad (False) / just information (None) for one cache header."""
+    if name.lower() == "x-cache-enabled":
+        return value.strip().lower() == "true"
+    if name.lower() in CACHE_STATUS_HEADERS:
+        return cache_verdict(value)
+    return None  # cache-control, age, expires: facts, not verdicts
+
+
+def _cache_status(verdict: bool | None) -> Status | None:
+    """HIT / enabled [+], MISS / disabled [!], no verdict: no marker."""
+    if verdict is None:
+        return None
+    return Status.OK if verdict else Status.WARN
 
 
 def _cloaking_status(difference: Difference | None) -> Status | None:

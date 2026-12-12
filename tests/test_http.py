@@ -4,7 +4,8 @@ from ipaddress import ip_address
 import httpx
 import pytest
 
-from domainscope.checks.http import HttpCheck, MAX_REDIRECTS
+from domainscope.checks.http import HttpCheck, MAX_REDIRECTS, CACHE_TEST_REQUESTS, cache_verdict
+from domainscope.helpers.findings import Severity
 from domainscope.exceptions import HttpError, HttpTimeoutError
 from domainscope.helpers.http import make_client
 
@@ -174,3 +175,29 @@ def test_non_html_response_is_not_parsed():
 def test_ipv6_target_gets_brackets_in_the_url():
     result = HttpCheck("2001:db8::1", http=fake_web({"https://[2001:db8::1]/": (200, {})})).run()
     assert [hop.url for hop in result.hops] == ["https://[2001:db8::1]/"]
+
+
+# Cache: verdicts and --cache-test
+
+@pytest.mark.parametrize("value, expected", [
+    ("HIT", True), ("TCP_HIT from proxy", True), ("Hit from cloudfront", True), ("ExampleCache; hit", True),
+    ("MISS", False), ("BYPASS", False), ("EXPIRED", False), ("DYNAMIC", False), ("UNKNOWN", None),
+])
+def test_cache_verdict(value, expected):
+    assert cache_verdict(value) is expected
+
+
+def test_cache_test_counts_hits_after_a_warm_up():
+    answers = iter([{}, {"X-Proxy-Cache": "MISS"}] + [{"X-Proxy-Cache": "HIT"}] * 9)  # first run(), then 10 tests
+    def handler(request):
+        return httpx.Response(200, headers=next(answers))
+    result = HttpCheck("example.com", cache_test=True, http=make_client(httpx.MockTransport(handler))).run()
+    assert result.cache_test == (False,) + (True,) * 9
+    assert "HTTP_NOT_CACHED" not in codes(result)
+
+
+def test_cache_test_without_cache_headers_is_an_info_finding():
+    result = HttpCheck("example.com", cache_test=True, http=fake_web({"https://example.com/": (200, {})})).run()
+    assert result.cache_test == (None,) * CACHE_TEST_REQUESTS
+    finding = next(f for f in result.findings if f.code == "HTTP_NOT_CACHED")
+    assert finding.severity is Severity.INFO and "no cache header" in finding.message
