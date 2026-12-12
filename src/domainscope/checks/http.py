@@ -86,12 +86,13 @@ class HttpCheck:
 
     def __init__(self, target: Target | str, ip: IPv4Address | IPv6Address | None = None,
                  cloaking: bool = False, cache_test: bool = False, redirects: bool = False,
-                 http: httpx.Client | None = None):
+                 page_checks: bool = True, http: httpx.Client | None = None):
         self.target = Target.parse(target) if isinstance(target, str) else target
         self._ip = ip  # --ip: requests for the target's own host go here; other hosts use normal DNS
         self._cloaking = cloaking  # also fetch as Googlebot / Google visitor and compare
         self._cache_test = cache_test  # also request the final URL CACHE_TEST_REQUESTS times, counting HITs
         self._redirects = redirects  # also follow http://, http://www. and https://www. to their ends
+        self._page_checks = page_checks  # mixed content + images (off for --headers: no image requests)
         self._http = http
 
     def run(self) -> HttpResult:
@@ -105,7 +106,7 @@ class HttpCheck:
             return result
 
         result.findings += self._final_findings(result.hops[-1])
-        if body:
+        if body and self._page_checks:
             self._check_page(client, result, body)
         if self._ip and not all(hop.pinned for hop in result.hops):
             result.findings.append(Finding(Severity.INFO, "HTTP_LEFT_PINNED_IP",

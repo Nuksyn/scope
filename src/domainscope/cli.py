@@ -2,20 +2,21 @@
 from importlib.metadata import version
 from ipaddress import ip_address
 import os
+import sys
 
 import typer
 
 from domainscope.checks.deepscan import DeepScanCheck
 from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES
-from domainscope.checks.email import EmailCheck
 from domainscope.checks.http import HttpCheck
-from domainscope.checks.port import PortCheck, PRESETS
+from domainscope.checks.port import PortCheck, PRESETS, parse_ports
 from domainscope.checks.ptr import PtrCheck
 from domainscope.checks.recon import ReconCheck
 from domainscope.checks.ssl import SslCheck
 from domainscope.checks.whois import DomainWhoisCheck, IpWhoisCheck
-from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, ConfigError
+from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, ConfigError, ConnectError
 from domainscope.helpers.config import Config, default_config_path
+from domainscope.helpers.connect import Connection, run_session, TLS_PORTS
 from domainscope.helpers.findings import Severity
 from domainscope.helpers.http import set_user_agent
 from domainscope.helpers.log import default_log_path, setup_logging, size_warning
@@ -26,8 +27,7 @@ from domainscope.helpers.wizard import ConfigWizard
 from domainscope.helpers.target import Target, IPTarget
 from domainscope.render.deepscan import render_deepscan
 from domainscope.render.dns import render_dns
-from domainscope.render.email import render_email
-from domainscope.render.http import render_http
+from domainscope.render.http import render_http, render_http_headers
 from domainscope.render.json import render_json
 from domainscope.render.port import render_port
 from domainscope.render.ptr import render_ptr
@@ -105,7 +105,7 @@ def dns(
     ctx: typer.Context,
     domain: str = typer.Argument(..., help="Domain or URL to look up."),
     record_types: list[str] | None = typer.Option(
-        None, "--type", "-t", help="Record type to query (repeatable). Default: the common types."),
+        None, "--type", "-t", help="Record types to query: -t ns,a or -t NS -t A. Default: the common types."),
     trace: bool = typer.Option(False, "--trace",
                                help="Resolve step by step from the root servers (the first --type, default A)."),
     propagation: bool = typer.Option(False, "--propagation",
@@ -118,6 +118,8 @@ def dns(
     as_json: bool = JSON,
 ):
     """Look up a domain's DNS records."""
+    if record_types:  # "-t ns,a" is the same as "-t ns -t a"
+        record_types = [part.strip() for value in record_types for part in value.split(",") if part.strip()]
     try:
         modes = trace + propagation + dnssec  # bools add up as 0/1
         if modes > 1:
@@ -206,16 +208,25 @@ def http(
                                         "end (missing https redirect, entries ending apart)."),
     cache_test: bool = typer.Option(False, "--cache-test",
                                     help="Request the final page 10 more times and count how many came from a cache."),
+    headers_only: bool = typer.Option(False, "--headers",
+                                      help="Only the status line and all headers of each response, like curl -sIL."),
+    agent: str | None = typer.Option(None, "--user-agent", "-A",
+                                     help="User-Agent for this run (overrides the user_agent setting), like curl -A."),
     verbose: int = VERBOSE,
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
 ):
     """Fetch https://<target>/ and show every redirect, its timing and the final headers."""
+    if agent:
+        set_user_agent(agent)  # --cloaking still sends its own visitor User-Agents
+    if headers_only and (cloaking or cache_test or redirects):
+        raise typer.BadParameter("--headers shows headers only: not with --cloaking, --cache-test or --redirects")
     try:
-        check = HttpCheck(target, ip=_pin_ip(ip), cloaking=cloaking, cache_test=cache_test, redirects=redirects)
+        check = HttpCheck(target, ip=_pin_ip(ip), cloaking=cloaking, cache_test=cache_test, redirects=redirects,
+                          page_checks=not headers_only)
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
-    _report(ctx.obj, check.run(), render_http, verbose, no_findings, as_json)
+    _report(ctx.obj, check.run(), render_http_headers if headers_only else render_http, verbose, no_findings, as_json)
 
 
 def _pin_ip(value: str | None):
@@ -231,42 +242,34 @@ def port(
     ctx: typer.Context,
     target: str = typer.Argument(..., help="Domain, URL or IP address."),
     ports: list[int] | None = typer.Argument(None, min=1, max=65535, help="TCP ports to test, e.g. 22 3306."),
+    port_list: str | None = typer.Option(None, "--ports", "-p",
+                                         help="Ports as a list with ranges, e.g. 22,80,443,8000-8010."),
     presets: list[str] | None = typer.Option(
-        None, "--preset", help=f"Port group (repeatable): {', '.join(PRESETS)}. Default: web, if no ports are given."),
+        None, "--preset", help=f"Port group (repeatable): {', '.join(PRESETS)}. Default: web, if no ports are given. "
+                               "--preset mail alone tests the domain's mail server (SRV, else mail.<domain>), not the MX."),
     verbose: int = VERBOSE,
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
 ):
     """Test which TCP ports are open, closed or filtered, and show service banners."""
-    if not ports and not presets:
+    try:
+        listed = parse_ports(port_list) if port_list else ()
+    except ValueError as e:
+        raise typer.BadParameter(str(e), param_hint="--ports")
+    explicit = (*(ports or []), *listed)
+    mail_server = presets == ["mail"] and not explicit  # mail ports belong to the mail server, not the website
+    if not explicit and not presets:
         presets = ["web"]
     unknown = [name for name in presets or [] if name not in PRESETS]
     if unknown:
         raise typer.BadParameter(f"unknown preset {unknown[0]!r}; choose from {', '.join(PRESETS)}",
                                  param_hint="--preset")
-    all_ports = (*(ports or []), *(number for name in presets or [] for number in PRESETS[name]))
+    all_ports = (*explicit, *(number for name in presets or [] for number in PRESETS[name]))
     try:
-        check = PortCheck(target, all_ports)
+        check = PortCheck(target, all_ports, mail_server=mail_server)
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
     _report(ctx.obj, check.run(), render_port, verbose, no_findings, as_json)
-
-
-@app.command()
-def email(
-    ctx: typer.Context,
-    domain: str = typer.Argument(..., help="Domain or URL."),
-    resolver: str | None = RESOLVER,
-    verbose: int = VERBOSE,
-    no_findings: bool = NO_FINDINGS,
-    as_json: bool = JSON,
-):
-    """Check a domain's mail setup: MX, SPF, DKIM, DMARC and blocklists."""
-    try:
-        check = EmailCheck(domain, nameserver=_nameserver(ctx.obj, resolver))
-    except InvalidTargetError as e:
-        raise typer.BadParameter(str(e))
-    _report(ctx.obj, check.run(), render_email, verbose, no_findings, as_json)
 
 
 @app.command()
@@ -294,7 +297,7 @@ def deepscan(
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
 ):
-    """Slower full check: recon plus the DNSSEC chain, propagation (A, MX, SOA) and email."""
+    """Slower full check: recon plus the DNSSEC chain and propagation (A, MX, SOA)."""
     try:
         check = DeepScanCheck(domain, ctx.obj)
     except InvalidTargetError as e:
@@ -334,4 +337,33 @@ def update():
         return
     typer.echo(f"[*] Installing {tag} ...")
     os.execv(command[0], command)  # becomes uv (this process ends), so nothing of the old version is running
+
+
+@app.command()
+def connect(
+    target: str = typer.Argument(..., help="Host name or IP address."),
+    port: int = typer.Argument(..., min=1, max=65535, help="TCP port, e.g. 25, 110, 143, 80."),
+    tls: bool = typer.Option(False, "--tls", help="Start with TLS, like openssl s_client (465, 993, 995, 443)."),
+    starttls: bool = typer.Option(False, "--starttls", help="SMTP: greeting, EHLO and STARTTLS, then TLS (25, 587)."),
+):
+    """Open a TCP connection and type to it, like telnet (with --tls / --starttls: like openssl s_client)."""
+    if tls and starttls:
+        raise typer.BadParameter("use either --tls or --starttls")
+    try:
+        host = Target.parse(target).host
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    connection = Connection(host, port, tls=tls, starttls=starttls)
+    try:
+        notes = connection.open()
+    except ConnectError as e:
+        typer.echo(f"[x] {e}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"[+] Connected :: {host}:{port} ({connection.ip})")
+    for note in notes:
+        typer.echo(f"[*] {note}")
+    if port in TLS_PORTS and not tls:
+        typer.echo(f"[!] Port {port} usually starts with TLS: if nothing readable comes back, retry with --tls")
+    typer.echo("[*] Type a line and press Enter to send it. Quit: Ctrl+D (Windows: Ctrl+Z, then Enter).")
+    run_session(connection, sys.stdin, sys.stdout, on_close=lambda: os._exit(0))  # exit even mid-input
 

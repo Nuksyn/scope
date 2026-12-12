@@ -8,14 +8,14 @@ import pytest
 from typer.testing import CliRunner
 
 from domainscope.checks.dns import DnsResult
-from domainscope.checks.email import EmailResult
 from domainscope.checks.recon import ReconResult
 from domainscope.checks.ssl import Handshake
 from domainscope.cli import app
 from domainscope.helpers.config import Config
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.http import make_client
-from domainscope.helpers.target import DomainTarget
+from domainscope.checks.port import PortResult, PRESETS
+from domainscope.helpers.target import DomainTarget, Target
 from tests.cert_fakes import make_cert
 from tests.rdap_fakes import transport
 from tests.test_cloaking import cloaking_site
@@ -220,19 +220,6 @@ def test_http_cloaking_flag(mock_client):
     assert "HTTP_CLOAKING" in result.output and "Search Engine View" in result.output
 
 
-@patch("domainscope.checks.email.EmailCheck.run")
-def test_email_command(mock_run):
-    mock_run.return_value = EmailResult(DomainTarget("example.com"))
-    result = runner.invoke(app, ["email", "example.com", "--json"])
-
-    assert result.exit_code == 0
-    assert json.loads(result.output)["target"] == "example.com"
-
-
-def test_email_rejects_ip():
-    assert runner.invoke(app, ["email", "192.0.2.1"]).exit_code == 2
-
-
 @patch("domainscope.cli.ReconCheck.run")
 def test_recon_exit_code_counts_every_check(mock_run):
     whois, dns, ssl, http = results()
@@ -257,6 +244,15 @@ def test_user_agent_from_config(config_file):
     assert seen[0].headers["User-Agent"] == "Mozilla/5.0 (test)"
 
 
+def test_user_agent_option_beats_config(config_file):
+    config_file.write_text('user_agent = "from config"')
+    seen = []
+    fake_network = httpx.MockTransport(lambda request: seen.append(request) or httpx.Response(200))
+    with patch("domainscope.checks.http.make_client", lambda: make_client(fake_network)):
+        runner.invoke(app, ["http", "example.com", "-A", "curl/8.0"])
+    assert seen[0].headers["User-Agent"] == "curl/8.0"
+
+
 def test_dns_trace_uses_first_type():
     with patch("domainscope.cli.DnsCheck.trace") as mock_trace:
         mock_trace.return_value = DnsResult(TARGET)
@@ -273,10 +269,10 @@ def test_dns_modes_exclude_each_other():
 def test_deepscan_exit_code_counts_every_part(mock_run):
     mock_run.return_value = deep_result()
     result = runner.invoke(app, ["deepscan", "example.com", "--json"])
-    assert result.exit_code == 1  # EMAIL_SPF_MISSING is a warning
+    assert result.exit_code == 1  # RECON_ROOT is critical
     data = json.loads(result.output)
-    assert set(data) >= {"recon", "dnssec", "propagation", "email", "findings"}
-    assert "EMAIL_SPF_MISSING" in [finding["code"] for finding in data["findings"]]
+    assert set(data) >= {"recon", "dnssec", "propagation", "findings"}
+    assert "DNS_RESOLVERS_DISAGREE" in [finding["code"] for finding in data["findings"]]
 
 
 @patch("domainscope.cli.ConfigWizard")
@@ -316,7 +312,7 @@ def test_resolver_setting_and_flag_override(mock_resolver, config_file):
 
 @pytest.mark.parametrize("args", [
     ["dns", "example.com", "--resolver", "nope"],
-    ["email", "example.com", "--resolver", "8.8.8"],
+    ["ptr", "1.2.3.4", "--resolver", "8.8.8"],
     ["dns", "example.com", "--trace", "--resolver", "8.8.8.8"],
 ])
 def test_bad_resolver_use_exits_2(args):
@@ -366,3 +362,47 @@ def test_update_refuses_a_copy_not_installed_by_uv(_latest, _command):
 @patch("domainscope.cli.UpdateChecker.latest", return_value=None)
 def test_update_offline(_latest):
     assert runner.invoke(app, ["update"]).exit_code == 1
+
+
+@pytest.mark.parametrize("args, mail_server, ports", [
+    (["port", "example.com", "--ports", "22,8000-8001"], False, (22, 8000, 8001)),
+    (["port", "example.com", "25", "-p", "80"], False, (25, 80)),
+    (["port", "example.com", "--preset", "mail"], True, PRESETS["mail"]),
+    (["port", "example.com", "--preset", "mail", "--preset", "web"], False, PRESETS["mail"] + PRESETS["web"]),
+])
+def test_port_lists_and_mail_server(args, mail_server, ports):
+    with patch("domainscope.cli.PortCheck") as check:
+        check.return_value.run.return_value = PortResult(Target.parse("example.com"))
+        runner.invoke(app, args)
+    assert check.call_args.args[1] == ports
+    assert check.call_args.kwargs["mail_server"] is mail_server
+
+
+def test_port_bad_list_exits_2():
+    assert runner.invoke(app, ["port", "example.com", "--ports", "80-"]).exit_code == 2
+
+
+def test_connect_tls_and_starttls_exclude_each_other():
+    assert runner.invoke(app, ["connect", "example.com", "25", "--tls", "--starttls"]).exit_code == 2
+
+
+@patch("domainscope.cli.Connection")
+def test_connect_failure_exits_1(connection):
+    from domainscope.exceptions import ConnectError
+    connection.return_value.open.side_effect = ConnectError("example.com:25: Connection refused")
+    result = runner.invoke(app, ["connect", "https://example.com/", "25"])
+    assert result.exit_code == 1 and "[x] example.com:25: Connection refused" in result.stderr
+    assert connection.call_args.args[:2] == ("example.com", 25)  # a URL is reduced to its host
+
+
+@patch("domainscope.cli.DnsCheck")
+def test_dns_types_as_a_comma_list(check):
+    runner.invoke(app, ["dns", "example.com", "-t", "ns, a", "-t", "MX"])
+    assert check.return_value.run.call_args.args[0] == ("ns", "a", "MX")
+
+
+def test_http_headers_skips_page_checks_and_extras():
+    with patch("domainscope.cli.HttpCheck") as check:
+        runner.invoke(app, ["http", "example.com", "--headers"])
+    assert check.call_args.kwargs["page_checks"] is False
+    assert runner.invoke(app, ["http", "example.com", "--headers", "--redirects"]).exit_code == 2

@@ -101,7 +101,7 @@ class Printer:
         grid.add_column(style="value", overflow="fold")  # wrap long values, never cut them with "…"
         for status, label, value in rows:
             marker = Text(status.value, style=status.name.lower()) if status else Text("")
-            grid.add_row(marker, Text(_printable(label)), Text("::"), Text(_printable(value)))
+            grid.add_row(marker, Text(printable(label)), Text("::"), Text(printable(value)))
         return grid
 
     def _print_grid(self, rows):
@@ -123,6 +123,6 @@ def _rstrip(line: list[Segment]) -> list[Segment]:
     return line
 
 
-def _printable(value) -> str:
+def printable(value) -> str:
     """Drop control characters (e.g. ESC) from network data: Text stops markup, not terminal escape codes."""
     return "".join(char for char in str(value) if char.isprintable() or char == "\n")

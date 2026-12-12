@@ -4,7 +4,6 @@ import pytest
 
 from domainscope.checks.deepscan import DeepScanCheck, DeepScanResult, PROPAGATION_TYPES
 from domainscope.checks.dns import DnsResult
-from domainscope.checks.email import EmailResult
 from domainscope.checks.recon import ReconResult
 from domainscope.exceptions import HttpError, InvalidDomainError, SslConnectError
 from domainscope.helpers.findings import Finding, Severity
@@ -22,28 +21,26 @@ def deep_result() -> DeepScanResult:
     recon = ReconResult(TARGET, *parts, findings=[finding("RECON_ROOT", Severity.CRITICAL)])
     dnssec = DnsResult(TARGET, findings=[finding("DNSSEC_UNSIGNED", Severity.INFO)])
     propagation = DnsResult(TARGET, findings=[finding("DNS_RESOLVERS_DISAGREE", Severity.INFO)])
-    email = EmailResult(TARGET, findings=[finding("EMAIL_SPF_MISSING")])
-    return DeepScanResult(TARGET, recon, dnssec, propagation, email)
+    return DeepScanResult(TARGET, recon, dnssec, propagation)
 
 
 def test_findings_from_every_part_root_causes_first():
     assert [f.code for f in deep_result().findings] == [
-        "RECON_ROOT", "DNSSEC_UNSIGNED", "DNS_RESOLVERS_DISAGREE", "EMAIL_SPF_MISSING"]
+        "RECON_ROOT", "DNSSEC_UNSIGNED", "DNS_RESOLVERS_DISAGREE"]
 
 
-@patch("domainscope.checks.deepscan.EmailCheck.run")
 @patch("domainscope.checks.deepscan.DnsCheck.propagation")
 @patch("domainscope.checks.deepscan.DnsCheck.dnssec")
 @patch("domainscope.checks.deepscan.ReconCheck.run")
-def test_run_collects_every_part(recon_run, dnssec, propagation, email_run):
+def test_run_collects_every_part(recon_run, dnssec, propagation):
     expected = deep_result()
     recon_run.return_value, dnssec.return_value = expected.recon, expected.dnssec
-    propagation.return_value, email_run.return_value = expected.propagation, expected.email
+    propagation.return_value = expected.propagation
 
     result = DeepScanCheck("example.com").run()
 
-    assert (result.recon, result.dnssec, result.propagation, result.email) == \
-           (expected.recon, expected.dnssec, expected.propagation, expected.email)
+    assert (result.recon, result.dnssec, result.propagation) == \
+           (expected.recon, expected.dnssec, expected.propagation)
     propagation.assert_called_once_with(PROPAGATION_TYPES)
 
 
@@ -56,4 +53,4 @@ def test_render_one_findings_section(capsys):
     render_deepscan(deep_result(), Printer())
     out = capsys.readouterr().out
     assert out.count("Findings") == 1
-    assert out.index("RECON_ROOT") < out.index("EMAIL_SPF_MISSING") < out.index("Registration")
+    assert out.index("RECON_ROOT") < out.index("DNS_RESOLVERS_DISAGREE") < out.index("Registration")

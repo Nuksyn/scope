@@ -5,7 +5,7 @@ from domainscope.render.findings import render_findings
 STATE_STATUS = {
     PortState.OPEN: Status.OK,
     PortState.CLOSED: Status.ABSENT,
-    PortState.FILTERED: Status.WARN,
+    PortState.FILTERED: Status.ABSENT,  # normal behind a firewall: not a warning
 }
 
 # Only for the label, so the user sees what usually runs there (the port may serve anything).
@@ -28,9 +28,18 @@ def render_port(result: PortResult, printer: Printer,
         return
 
     with printer.section("Ports"):
+        if result.host_source:
+            printer.line("Mail server", f"{result.host}  (from {result.host_source})")
         printer.line("IP", result.ip)
         for port in result.ports:
             printer.line(_label(port.port), _value(port, verbosity), status=STATE_STATUS[port.state])
+        printer.line("Summary", _summary(result), status=Status.INFO)
+
+
+def _summary(result: PortResult) -> str:
+    """'2 open, 1 closed, 2 filtered' (states with no ports left out)."""
+    counts = [(sum(port.state is state for port in result.ports), state.value) for state in PortState]
+    return ", ".join(f"{count} {name}" for count, name in counts if count)
 
 
 def _label(port: int) -> str:

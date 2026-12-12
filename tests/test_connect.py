@@ -1,0 +1,67 @@
+"""helpers/connect.py against a tiny SMTP-like server on 127.0.0.1 (local only, no internet)."""
+from io import StringIO
+import socket
+import threading
+
+import pytest
+
+from domainscope.exceptions import ConnectError
+from domainscope.helpers.connect import Connection, run_session
+
+
+def local_server(script) -> int:
+    """Start a one-connection server running `script(conn)` in a thread; returns its port."""
+    listener = socket.create_server(("127.0.0.1", 0))  # port 0: the OS picks a free one
+
+    def serve():
+        conn, _ = listener.accept()
+        with conn, listener:
+            script(conn)
+    threading.Thread(target=serve, daemon=True).start()
+    return listener.getsockname()[1]
+
+
+def smtp_like(conn):
+    """Greets, answers each line, says bye to QUIT and closes."""
+    conn.sendall(b"220 hello \x1b[31mthere\r\n")  # an escape code a server could send
+    reader = conn.makefile("rb")
+    for line in reader:
+        command = line.decode().strip()
+        if command == "QUIT":
+            conn.sendall(b"221 bye\r\n")
+            return
+        conn.sendall(f"250 got {command}\r\n".encode())
+
+
+def session(port, lines):
+    connection = Connection("127.0.0.1", port)
+    connection.open()
+    out, closed = StringIO(), []
+    run_session(connection, lines, out, on_close=lambda: closed.append(True))
+    return out.getvalue(), closed
+
+
+def test_lines_go_out_with_crlf_and_replies_come_back():
+    text, closed = session(local_server(smtp_like), ["EHLO me\n", "QUIT\n"])
+    assert "220 hello [31mthere\n" in text  # the ESC character is dropped, the rest kept
+    assert "250 got EHLO me\n" in text
+    assert "221 bye\n" in text
+    assert "The server closed the connection." in text and closed == [True]
+
+
+def test_input_ending_first_closes_quietly(monkeypatch):
+    monkeypatch.setattr("domainscope.helpers.connect.DRAIN_SECONDS", 0.3)  # don't wait the full 3 s
+    def silent_after_greeting(conn):
+        conn.sendall(b"220 hi\r\n")
+        conn.recv(100)  # waits until the client closes
+    text, closed = session(local_server(silent_after_greeting), [])
+    assert "220 hi" in text
+    assert "server closed" not in text and closed == []
+
+
+def test_refused_port_is_a_connect_error():
+    probe = socket.create_server(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()  # nothing listens there any more
+    with pytest.raises(ConnectError):
+        Connection("127.0.0.1", port).open()
