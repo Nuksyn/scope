@@ -1,0 +1,432 @@
+.\" Man page for scope (Domain Scope). View without installing: man ./src/domainscope/data/scope.1
+.TH SCOPE 1 "2026-12-12" "Domain Scope 0.3.0" "User Commands"
+.SH NAME
+scope \- domain and network diagnostics for hosting support (DNS, WHOIS, SSL, HTTP, ports, mail)
+.SH SYNOPSIS
+.B scope
+.RB [ \-\-version ]
+.RB [ \-\-help ]
+.I command
+.RI [ options ]
+.I target
+.PP
+.B scope
+.I command
+.I target
+.RB [ \-v ...]
+.RB [ \-\-no\-findings ]
+.RB [ \-\-json ]
+.SH DESCRIPTION
+.B scope
+checks a customer's domain or IP the way a support engineer would: who registered it,
+what its DNS says, whether its certificate is trusted, how the website answers, which ports
+are open and whether its mail setup is valid.
+.PP
+Every command prints a
+.B Findings
+section first (what is wrong and what it means), then the raw data.
+Lines use markers:
+.B [+]
+ok,
+.B [!]
+warning,
+.B [x]
+failure,
+.B [\-]
+absent,
+.B [*]
+information.
+.PP
+A
+.I target
+may be a domain, a URL (the scheme, path and port are dropped) or an IP address.
+Internationalised names are converted to punycode. CIDR ranges and email addresses are rejected.
+.SH GLOBAL OPTIONS
+.TP
+.BR \-V ", " \-\-version
+Print the version and exit.
+.TP
+.B \-\-help
+Show help. Works after any command too, e.g.
+.BR "scope ssl \-\-help" .
+.TP
+.BR \-\-install\-completion ", " \-\-show\-completion
+Install, or print, shell tab completion.
+.SH COMMON OPTIONS
+Given after the command, e.g.
+.BR "scope dns example.com \-v" .
+.TP
+.BR \-v ", " \-\-verbose
+More detail; repeatable
+.RB ( \-vv ).
+Without it: findings and key facts only.
+.TP
+.B \-\-no\-findings
+Hide the Findings section for this run. Findings still decide the exit status.
+.TP
+.B \-\-json
+Print the whole result as JSON, always including findings. Same exit status.
+.SH COMMANDS
+.SS dns \fIdomain\fR
+DNS records, shown dig\-style. By default A, AAAA, CNAME, MX, NS, TXT, DS and CAA; types with no
+records are left out. NXDOMAIN means the name does not exist in DNS, not that the domain is
+unregistered: check
+.BR whois .
+.TP
+.BR \-t ", " \-\-type " \fITYPE\fR"
+Query this record type instead (repeatable), e.g.
+.BR "\-t MX \-t TXT" .
+.TP
+.B \-\-trace
+Resolve step by step from the root servers, like
+.BR "dig +trace" :
+one row per server asked (zone, server, time, referral or answer). Traces the first
+.B \-\-type
+(default A);
+.B \-v
+lists each referral's nameservers.
+.TP
+.B \-\-propagation
+Ask the machine's own resolver and Google (8.8.8.8), Cloudflare (1.1.1.1), Quad9 (9.9.9.9) and
+OpenDNS (208.67.222.222) for each
+.B \-\-type
+(default A) and compare. An answer that differs from the most common one is marked
+.BR [!] .
+CDNs and geo\-DNS legitimately answer differently per resolver.
+.TP
+.B \-\-dnssec
+The DNSSEC chain of trust from the root down to the domain's zone, as a tree: each zone is
+secure, insecure (not signed) or bogus (broken, with the reason). A broken chain makes validating
+resolvers answer SERVFAIL.
+.B \-v
+shows each zone's DS and DNSKEY records. Use only one of
+.BR \-\-trace ,
+.BR \-\-propagation ,
+.B \-\-dnssec
+at a time.
+.TP
+.BR \-\-resolver " \fIRESOLVER\fR"
+Ask this resolver instead of the machine's own, like
+.BR "dig @8.8.8.8" :
+an IP address, or
+.BR google ", " cloudflare ", " quad9 ", " opendns
+.RB ( local
+= the machine's own). Overrides the
+.B resolver
+setting. Not with
+.BR \-\-trace ,
+.BR \-\-propagation " or " \-\-dnssec ,
+which choose their own servers.
+.SS ptr \fIip\fR
+Reverse DNS name of an IPv4 or IPv6 address. A missing PTR is information only.
+Takes
+.B \-\-resolver
+like
+.BR dns .
+.SS whois \fItarget\fR
+For a domain: registrar, dates, registry statuses, nameservers and abuse contact, via RDAP;
+classic WHOIS (raw text) when the TLD has no RDAP server. A subdomain is looked up as its
+registered parent. Unregistered, on hold, in redemption, expired and expiring domains raise findings.
+For an IP: the owning network, range, country, organisation, abuse contact and PTR.
+.SS ssl \fItarget\fR
+TLS certificate: trust (against the certifi CA list), subject, issuer, expiry, names (SANs),
+protocol and cipher;
+.B \-v
+adds the chain. Finds expired, not yet valid, hostname mismatch, incomplete chain, self\-signed
+and untrusted certificates. On ports 25 and 587, TLS starts with SMTP STARTTLS.
+.TP
+.BR \-p ", " \-\-port " \fIPORT\fR"
+TCP port (default 443), e.g. 465, 993, 995.
+.TP
+.BI \-\-ip " IP"
+Connect to this IP but still send and verify the domain name (e.g. test a new server before
+DNS moves).
+.SS http \fItarget\fR
+Fetches
+.BI https:// target /
+and follows every redirect itself: status and time to first byte per hop, key headers
+.RB ( \-v :
+all). A Cache section shows the final response's cache headers: a cache or CDN's status
+(e.g. X\-Proxy\-Cache, X\-Cache, CF\-Cache\-Status) marked
+.B [+]
+for HIT and
+.B [!]
+for MISS or BYPASS, plus Cache\-Control, Age and Expires. On the final HTML page: mixed
+content and broken images. Finds redirect loops and 4xx/5xx answers.
+.TP
+.BI \-\-ip " IP"
+Send requests for the target's host to this IP (Host header and SNI stay the domain). A redirect
+to another host uses normal DNS and is marked
+.BR "not pinned" .
+.TP
+.B \-\-cloaking
+Also fetch as Googlebot and as a mobile visitor from Google search, and compare with a normal
+browser (redirect target, link domains, spam words). Finds SEO spam on hacked sites. A clean
+result is not proof: malware that checks Google's IP ranges cannot be caught this way.
+.TP
+.B \-\-redirects
+Also follow the four ways visitors reach the site,
+.BR http:// ", " https:// ", " http://www. " and " https://www.
+(for a www target: its bare twin), each to where it ends, in parallel. Flags
+.B HTTP_NO_HTTPS_REDIRECT
+when http:// is served without moving to https://, and
+.B HTTP_REDIRECTS_DIFFER
+when www and the bare domain end on different sites. An entry that fails (e.g. no DNS for www)
+is shown as
+.BR [x] .
+.B \-v
+shows every hop of each.
+.TP
+.B \-\-cache\-test
+Request the final page 10 more times and count how many came from a cache (HIT). The first
+request after a change is often a MISS; a working cache answers HIT after that.
+.B \-v
+lists every request.
+.SS port \fItarget\fR [\fIports\fR...]
+Tests TCP ports: open, closed (refused) or filtered (no answer), with the first banner line
+the service sends. IPv4 is used when the host has an A record. Closed ports are data, not
+problems. Ports and presets combine; with neither, the
+.B web
+preset is used.
+.TP
+.BI \-\-preset " NAME"
+A port group (repeatable):
+.RS
+.TP 13
+.B web
+80, 443, 8080, 8443
+.TP
+.B cpanel
+2082, 2083, 2086, 2087, 2095, 2096, 2077, 2078
+.TP
+.B plesk
+8443, 8880, 8447
+.TP
+.B directadmin
+2222
+.TP
+.B dns
+53, 853 (TCP only)
+.TP
+.B mail
+25, 465, 587, 2525, 110, 995, 143, 993, 4190
+.TP
+.B ssh\-ftp
+22, 21, 990
+.TP
+.B db
+3306, 5432, 1433, 27017, 6379
+.TP
+.B remote
+3389, 5900
+.TP
+.B all
+every port above, once
+.RE
+.SS email \fIdomain\fR
+Mail setup: MX, SPF (including the 10\-lookup limit across includes), DMARC, DKIM at a list
+of known selectors, and the MX servers' IPv4 addresses on six DNS blocklists.
+Takes
+.B \-\-resolver
+like
+.B dns
+(Spamhaus and Barracuda refuse queries from public resolvers).
+Each DKIM key is marked
+.B confirmed
+(its CNAME points to the provider),
+.B consistent
+(MX or SPF point to the same provider) or
+.BR "name only" .
+.SS recon \fIdomain\fR
+.BR whois ", " dns ", " ssl " and " http
+in parallel. One Findings section for all of them, root causes first (e.g. "the site is down
+because the domain is on hold"), then each check's data. Domains only.
+.SS deepscan \fIdomain\fR
+Everything
+.B recon
+does, plus the DNSSEC chain
+.RB ( "dns \-\-dnssec" ),
+propagation of A, MX and SOA
+.RB ( "dns \-\-propagation" ;
+a different SOA serial means a zone change not yet seen everywhere) and
+.BR email ,
+all in parallel, with one Findings section. Slower: allow several seconds.
+.SS config (no arguments)
+Edit the settings under
+.B FILES
+in an arrow\-key menu, then save them to
+.IR config.toml .
+Saving rewrites the whole file, so comments in it are lost.
+.SS update (no arguments)
+Install the newest release from GitHub (tags named v\fIX.Y.Z\fR) with uv, for copies installed with
+.IR install.sh .
+Once a day, the first command also checks for a newer release and prints one
+.B [!]
+line on stderr when there is one (never inside
+.B \-\-json
+output); the
+.B check_updates
+setting turns that off. Nothing is ever installed without running
+.BR "scope update" .
+On Windows it prints the uv command to run instead, since a running program can't replace itself.
+.SH EXIT STATUS
+.TP
+.B 0
+No problems found (information findings only).
+.TP
+.B 1
+At least one warning or critical finding.
+.TP
+.B 2
+Bad input (e.g. an IP where a domain is needed, an unknown record type) or a broken config file.
+.SH FILES
+Paths are per user and per operating system; shown here for Linux.
+.TP
+.I ~/.config/domainscope/config.toml
+Optional settings (TOML), edited by hand or with
+.BR "scope config" :
+.RS
+.TP
+.B show_findings
+show the Findings section (default true)
+.TP
+.B domain_expiry_warn_days
+warn when a domain expires within this many days (default 30)
+.TP
+.B ssl_expiry_warn_days
+warn when a certificate expires within this many days (default 14)
+.TP
+.B user_agent
+HTTP User-Agent for http and whois, e.g. a browser's, for sites that block unknown clients (default DomainScope/\fIversion\fR)
+.TP
+.B check_updates
+once a day, say when a newer release is out (default true)
+.TP
+.B resolver
+resolver for dns, ptr and email: an IP or google, cloudflare, quad9, opendns (default empty: the machine's own)
+.RE
+.TP
+.I ~/.local/state/domainscope/log/errors.log
+Every caught error with its traceback. Never rotated; past 200 MB each run prints a warning.
+.TP
+.I data/dkim_selectors.toml
+(inside the package) the DKIM selectors
+.B email
+tries, with their providers.
+.SH EXAMPLES
+.SS Everyday checks
+.TP
+.B scope recon example.com
+Quick overall check: registration, DNS, certificate and website, root causes first.
+.TP
+.B scope deepscan example.com
+Everything recon does, plus DNSSEC, propagation and mail. Takes several seconds.
+.TP
+.B scope recon https://www.example.com/shop/cart
+Any URL works: protocol, path and port are stripped.
+.SS DNS
+.TP
+.B scope dns example.com \-t MX \-t TXT
+Only MX and TXT records.
+.TP
+.B scope dns _dmarc.example.com \-t TXT
+One specific record.
+.TP
+.B scope dns example.com \-v
+All default types with their TTLs.
+.TP
+.B scope dns example.com \-\-resolver cloudflare
+Ask 1.1.1.1 instead of your own resolver (also google, quad9, opendns, or any IP).
+.TP
+.B scope dns example.com \-\-trace
+Follow the delegation from the root servers to the domain's own nameservers.
+.TP
+.B scope dns example.com \-\-propagation \-t A \-t MX \-t SOA
+Has a change reached every resolver? A different SOA serial means not yet.
+.TP
+.B scope dns example.com \-\-dnssec \-v
+Is the DNSSEC chain intact, with the DS and DNSKEY records of every zone?
+.TP
+.B scope ptr 192.0.2.10
+Reverse DNS name of an IP.
+.SS Registration
+.TP
+.B scope whois example.com
+Registrar, expiry, registry statuses (e.g. clientHold) and nameservers.
+.TP
+.B scope whois 192.0.2.10
+Who owns the network an IP belongs to, and its abuse contact.
+.SS Certificates
+.TP
+.B scope ssl example.com
+Trusted? Expiry, issuer and the names it covers.
+.TP
+.B scope ssl www.example.com
+Does the certificate also cover www?
+.TP
+.B scope ssl mail.example.com \-p 587
+Certificate on the mail submission port, via STARTTLS.
+.TP
+.B scope ssl mail.example.com \-p 993
+IMAP over SSL.
+.SS Websites and servers
+.TP
+.B scope http example.com
+Redirect chain with status codes and timings, key headers, mixed content, broken images.
+.TP
+.B scope http example.com \-v
+Every response header.
+.TP
+.B scope http example.com \-\-ip 192.0.2.10
+Test the website on a specific server (e.g. the new or the old host) before or after DNS points there.
+.TP
+.B scope ssl example.com \-\-ip 192.0.2.10
+The certificate that server would present for example.com.
+.TP
+.B scope http example.com \-\-redirects
+Do http:// and www all end on the same https:// page?
+.TP
+.B scope http example.com \-\-redirects \-\-ip 192.0.2.10
+The same, on a specific server (the www variants use normal DNS unless the target is www).
+.TP
+.B scope http example.com \-\-cache\-test
+Is the page served from cache? 10 requests, counted as HIT or MISS.
+.TP
+.B scope http example.com \-\-cloaking
+Does Google see something other than visitors do (hidden SEO spam)?
+.TP
+.B scope port example.com
+Web ports: 80, 443, 8080, 8443.
+.TP
+.B scope port example.com 22 3306
+Specific ports.
+.TP
+.B scope port example.com \-\-preset cpanel \-\-preset mail
+Panel and mail ports.
+.SS Mail
+.TP
+.B scope email example.com
+MX, SPF lookup count, DMARC, DKIM and blocklists.
+.SS Output and settings
+.TP
+.B scope recon example.com \-\-no\-findings
+Data only, without the Findings section.
+.TP
+.B scope email example.com \-\-json | python3 \-m json.tool
+Mail check as JSON for scripts, pretty-printed.
+.TP
+.B scope recon example.com; echo $?
+The exit code: 0 fine, 1 problems found, 2 bad input.
+.TP
+.B scope config
+Change settings in an arrow\-key menu.
+.TP
+.B scope update
+Install the newest release, if there is one.
+.SH NOTES
+No caching: every run queries the network fresh. No root or admin rights are needed.
+.SH SEE ALSO
+.BR dig (1),
+.BR whois (1),
+.BR openssl (1),
+.BR curl (1)

@@ -1,0 +1,150 @@
+from domainscope.checks.cloaking import Difference
+from domainscope.checks.http import (
+    HttpResult, Hop, Entry, CACHE_STATUS_HEADERS, CACHE_POLICY_HEADERS, cache_verdict,
+)
+from domainscope.helpers.printer import Printer, Status
+from domainscope.render.findings import render_findings
+
+# Shown without -v: the headers that answer "who serves this?" (cache headers get their own section)
+KEY_HEADERS = ("server", "content-type", "via", "x-powered-by")
+CACHE_HEADERS = CACHE_STATUS_HEADERS + CACHE_POLICY_HEADERS
+
+
+def render_http(result: HttpResult, printer: Printer,
+                verbosity: int = 0, show_findings: bool = True) -> None:
+    """Print an HttpResult: findings, the redirect chain, then the final response's headers."""
+    render_findings(printer, result.findings, show_findings)
+    if not result.hops:
+        return  # the first request already failed: the finding says why
+
+    with printer.section("Redirect Chain"):
+        for position, hop in enumerate(result.hops):
+            not_pinned = "  [not pinned]" if result.pinned_ip and not hop.pinned else ""
+            printer.line(f"#{position}", f"{hop.status} {hop.reason}  {hop.url}  ({hop.ttfb_ms} ms){not_pinned}",
+                         status=_status(hop))
+        if result.pinned_ip:
+            printer.line("Pinned IP", result.pinned_ip)
+
+    final = result.hops[-1]
+    headers = [(name, value) for name, value in final.headers if verbosity >= 1 or name.lower() in KEY_HEADERS]
+    if headers:
+        with printer.section("Response Headers"):
+            for name, value in headers:
+                printer.line(name, value)
+
+    if result.entries:
+        _render_entries(result, printer, verbosity)
+    _render_cache(result, printer, verbosity)
+
+    images = [image for image in result.images if verbosity >= 1 or not image.ok]
+    if result.mixed_content or images:
+        with printer.section("Page Content"):
+            for url in result.mixed_content:
+                printer.line("Mixed content", url, status=Status.WARN)
+            for image in images:
+                printer.line("Image", image.url if image.ok else f"{image.url}  ({image.problem})",
+                             status=Status.from_bool(image.ok))
+
+
+    if result.views:
+        _render_cloaking(result, printer, verbosity)
+
+
+def _render_cloaking(result: HttpResult, printer: Printer, verbosity: int) -> None:
+    """One row per visitor profile: where it ended and what it saw that a browser didn't."""
+    differences = {difference.profile: difference for difference in result.differences}
+    with printer.section("Search Engine View"):
+        for view in result.views:
+            if view.error:
+                printer.line(view.profile, f"failed: {view.error}", status=Status.WARN)
+                continue
+            difference = differences.get(view.profile)
+            text = f"{view.status}  {view.final_url}"
+            if difference and difference.extra_spam_words:
+                text += f"  spam words: {', '.join(difference.extra_spam_words)}"
+            if difference and difference.extra_domains and (verbosity >= 1 or difference.suspicious):
+                text += f"  extra link domains: {', '.join(difference.extra_domains)}"
+            printer.line(view.profile, text, status=_cloaking_status(difference))
+        # the blind spot, always shown so a clean result isn't over-trusted
+        printer.line("Note", "Malware that checks Google's real IP ranges can't be caught from here: "
+                             "no finding doesn't prove the site is clean.")
+
+
+def _render_entries(result: HttpResult, printer: Printer, verbosity: int) -> None:
+    """--redirects: one row per entry point, ending where it lands (-v: every hop on the way)."""
+    with printer.section("Redirects"):
+        for entry in result.entries:
+            if entry.error:
+                printer.line(entry.start, f"failed: {entry.error}", status=Status.FAIL)
+                continue
+            if verbosity >= 1:
+                path = "  ->  ".join(f"{hop.status} {hop.url}" for hop in entry.hops)
+            else:
+                redirects = len(entry.hops) - 1
+                path = f"{entry.final.status} {entry.final.url}  ({redirects} redirect{'' if redirects == 1 else 's'})"
+            printer.line(entry.start, path, status=_entry_status(entry))
+
+
+def _entry_status(entry: Entry) -> Status:
+    """[+] ends on a working https page, [!] ends on http:// or a 4xx, [x] ends on a 5xx."""
+    if entry.final.status >= 500:
+        return Status.FAIL
+    if entry.final.status >= 400 or entry.final.url.startswith("http://"):
+        return Status.WARN
+    return Status.OK
+
+
+def _render_cache(result: HttpResult, printer: Printer, verbosity: int) -> None:
+    """The final response's cache headers ([+] HIT, [!] MISS), then the --cache-test score."""
+    with printer.section("Cache"):
+        headers = [(name, value) for name, value in result.hops[-1].headers if name.lower() in CACHE_HEADERS]
+        for name, value in headers:
+            printer.line(name, value, status=_cache_status(_header_verdict(name, value)))
+        if not headers:
+            printer.line("Cache headers", "none sent", status=Status.ABSENT)
+
+        if result.cache_test:
+            if verbosity >= 1:
+                for number, verdict in enumerate(result.cache_test, start=1):
+                    printer.line(f"Request {number}", {True: "HIT", False: "MISS", None: "no cache status"}[verdict],
+                                 status=_cache_status(verdict))
+            hits = result.cache_test.count(True)
+            total = len(result.cache_test)
+            printer.line("Cache test", f"{hits} of {total} requests served from cache ({hits * 100 // total}%)",
+                         status=Status.OK if hits else Status.WARN)
+
+
+def _header_verdict(name: str, value: str) -> bool | None:
+    """Good (True) / bad (False) / just information (None) for one cache header."""
+    if name.lower() == "x-cache-enabled":
+        return value.strip().lower() == "true"
+    if name.lower() in CACHE_STATUS_HEADERS:
+        return cache_verdict(value)
+    return None  # cache-control, age, expires: facts, not verdicts
+
+
+def _cache_status(verdict: bool | None) -> Status | None:
+    """HIT / enabled [+], MISS / disabled [!], no verdict: no marker."""
+    if verdict is None:
+        return None
+    return Status.OK if verdict else Status.WARN
+
+
+def _cloaking_status(difference: Difference | None) -> Status | None:
+    """No marker for the browser baseline; [x] when a profile's view is suspicious, else [+]."""
+    if difference is None:
+        return None
+    if difference.suspicious:
+        return Status.FAIL
+    return Status.OK
+
+
+def _status(hop: Hop) -> Status:
+    """2xx ok, 3xx info (a redirect isn't a problem), 4xx warn, 5xx fail."""
+    if hop.status >= 500:
+        return Status.FAIL
+    if hop.status >= 400:
+        return Status.WARN
+    if hop.status >= 300:
+        return Status.INFO
+    return Status.OK

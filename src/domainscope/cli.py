@@ -1,0 +1,337 @@
+
+from importlib.metadata import version
+from ipaddress import ip_address
+import os
+
+import typer
+
+from domainscope.checks.deepscan import DeepScanCheck
+from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES
+from domainscope.checks.email import EmailCheck
+from domainscope.checks.http import HttpCheck
+from domainscope.checks.port import PortCheck, PRESETS
+from domainscope.checks.ptr import PtrCheck
+from domainscope.checks.recon import ReconCheck
+from domainscope.checks.ssl import SslCheck
+from domainscope.checks.whois import DomainWhoisCheck, IpWhoisCheck
+from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, ConfigError
+from domainscope.helpers.config import Config, default_config_path
+from domainscope.helpers.findings import Severity
+from domainscope.helpers.http import set_user_agent
+from domainscope.helpers.log import default_log_path, setup_logging, size_warning
+from domainscope.helpers.printer import Printer
+from domainscope.helpers.resolver import nameserver_for
+from domainscope.helpers.update import UpdateChecker, default_stamp_path
+from domainscope.helpers.wizard import ConfigWizard
+from domainscope.helpers.target import Target, IPTarget
+from domainscope.render.deepscan import render_deepscan
+from domainscope.render.dns import render_dns
+from domainscope.render.email import render_email
+from domainscope.render.http import render_http
+from domainscope.render.json import render_json
+from domainscope.render.port import render_port
+from domainscope.render.ptr import render_ptr
+from domainscope.render.recon import render_recon
+from domainscope.render.ssl import render_ssl
+from domainscope.render.whois import render_domain_whois, render_ip_whois
+
+app = typer.Typer(no_args_is_help=True)
+
+
+def _version_callback(value: bool):
+    if value:
+        print(f"Domain Scope {version('domainscope')}")
+        raise typer.Exit()
+
+
+@app.callback()
+def main(
+    ctx: typer.Context,
+    show_version: bool = typer.Option(
+        False, "--version", "-V", callback=_version_callback, is_eager=True,
+        help="Show the version and exit.")):
+    """Domain Scoping Tool, offering a variety of utilities helping
+    the system administrator or hosting engineer/technician"""
+    log_path = default_log_path()
+    setup_logging(log_path)
+    warning = size_warning(log_path)
+    if warning:
+        typer.echo(warning, err=True)  # stderr, so it never mixes into the command's output
+    try:
+        ctx.obj = Config.load(default_config_path())  # ctx.obj is how Typer hands it to the command
+    except ConfigError as e:
+        typer.echo(f"[x] Config error: {e}", err=True)
+        raise typer.Exit(2)
+    set_user_agent(ctx.obj.user_agent)
+    if ctx.obj.check_updates and ctx.invoked_subcommand != "update" and UpdateChecker.due(default_stamp_path()):
+        newer = UpdateChecker().newer()
+        if newer:
+            typer.echo(f"[!] Domain Scope {newer} is available: run scope update", err=True)  # stderr: --json stays clean
+
+
+
+
+# Options every check command shares (one definition, reused as each command's default).
+VERBOSE = typer.Option(0, "--verbose", "-v", count=True, help="More detail (-v and up).")
+NO_FINDINGS = typer.Option(False, "--no-findings", help="Hide the findings section.")
+JSON = typer.Option(False, "--json", help="Machine-readable output (always includes findings).")
+PIN_IP = typer.Option(None, "--ip", help="Connect to this IP, but still send and verify the domain.")
+RESOLVER = typer.Option(None, "--resolver",
+                        help="Ask this resolver: an IP, or google, cloudflare, quad9, opendns (default: yours).")
+
+
+def _nameserver(config: Config, choice: str | None) -> str | None:
+    """--resolver wins over the `resolver` setting; raises InvalidIpError for a bad value."""
+    return nameserver_for(choice if choice is not None else config.resolver)
+
+
+def _report(config: Config, result, render, verbose: int, no_findings: bool, as_json: bool,
+            findings=None) -> None:
+    """Print the result (terminal or JSON), then exit 1 if any problem was found
+    (in `findings` when given, e.g. recon's combined list; else in result.findings)."""
+    if as_json:
+        typer.echo(render_json(result))
+    else:
+        printer = Printer()
+        printer.target(result.target.host)
+        render(result, printer, verbosity=verbose, show_findings=config.show_findings and not no_findings)
+    findings = result.findings if findings is None else findings
+    problems = any(finding.severity is not Severity.INFO for finding in findings)
+    raise typer.Exit(1 if problems else 0)
+
+
+@app.command()
+def dns(
+    ctx: typer.Context,
+    domain: str = typer.Argument(..., help="Domain or URL to look up."),
+    record_types: list[str] | None = typer.Option(
+        None, "--type", "-t", help="Record type to query (repeatable). Default: the common types."),
+    trace: bool = typer.Option(False, "--trace",
+                               help="Resolve step by step from the root servers (the first --type, default A)."),
+    propagation: bool = typer.Option(False, "--propagation",
+                                     help="Ask your resolver and public ones (Google, Cloudflare, Quad9, OpenDNS) "
+                                          "and compare. Default type: A."),
+    dnssec: bool = typer.Option(False, "--dnssec", help="Check the DNSSEC chain of trust from the root down."),
+    resolver: str | None = RESOLVER,
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Look up a domain's DNS records."""
+    try:
+        modes = trace + propagation + dnssec  # bools add up as 0/1
+        if modes > 1:
+            raise typer.BadParameter("use only one of --trace, --propagation, --dnssec")
+        if modes and resolver is not None:  # they pick their own servers; the setting is simply not used
+            raise typer.BadParameter("--resolver works only for normal lookups, not --trace/--propagation/--dnssec")
+        check = DnsCheck(domain, None if modes else _nameserver(ctx.obj, resolver))
+        if dnssec:
+            result = check.dnssec()
+        elif trace:
+            result = check.trace(record_types[0] if record_types else "A")
+        elif propagation:
+            result = check.propagation(tuple(record_types) if record_types else ("A",))
+        else:
+            result = check.run(tuple(record_types) if record_types else DEFAULT_TYPES)
+    except (InvalidTargetError, InvalidRecordTypeError) as e:
+        raise typer.BadParameter(str(e))  # Typer prints it as a usage error, exit code 2
+    _report(ctx.obj, result, render_dns, verbose, no_findings, as_json)
+
+
+@app.command()
+def ptr(
+    ctx: typer.Context,
+    ip: str = typer.Argument(..., help="IPv4 or IPv6 address."),
+    resolver: str | None = RESOLVER,
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Look up an IP's reverse DNS (PTR) name."""
+    try:
+        result = PtrCheck(ip, _nameserver(ctx.obj, resolver)).run()
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    _report(ctx.obj, result, render_ptr, verbose, no_findings, as_json)
+
+
+@app.command()
+def whois(
+    ctx: typer.Context,
+    target: str = typer.Argument(..., help="Domain, URL or IP address."),
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Who registered a domain (RDAP, classic WHOIS fallback), or who owns an IP's network."""
+    try:
+        parsed = Target.parse(target)
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    if isinstance(parsed, IPTarget):
+        result, render = IpWhoisCheck(parsed).run(), render_ip_whois
+    else:
+        result, render = DomainWhoisCheck(parsed, warn_days=ctx.obj.domain_expiry_warn_days).run(), render_domain_whois
+    _report(ctx.obj, result, render, verbose, no_findings, as_json)
+
+
+@app.command()
+def ssl(
+    ctx: typer.Context,
+    target: str = typer.Argument(..., help="Domain, URL or IP address."),
+    port: int = typer.Option(443, "--port", "-p", min=1, max=65535, help="TCP port (e.g. 465, 993, 995)."),
+    ip: str | None = PIN_IP,
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Check a server's TLS certificate: trust, expiry, names and chain."""
+    try:
+        check = SslCheck(target, port=port, ip=_pin_ip(ip), warn_days=ctx.obj.ssl_expiry_warn_days)
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    _report(ctx.obj, check.run(), render_ssl, verbose, no_findings, as_json)
+
+
+@app.command()
+def http(
+    ctx: typer.Context,
+    target: str = typer.Argument(..., help="Domain, URL or IP address."),
+    ip: str | None = PIN_IP,
+    cloaking: bool = typer.Option(False, "--cloaking",
+                                  help="Also fetch as Googlebot and as a Google-search visitor, and compare "
+                                       "(finds SEO spam shown only to search engines)."),
+    redirects: bool = typer.Option(False, "--redirects",
+                                   help="Also follow http://, https://, http://www. and https://www. to where they "
+                                        "end (missing https redirect, entries ending apart)."),
+    cache_test: bool = typer.Option(False, "--cache-test",
+                                    help="Request the final page 10 more times and count how many came from a cache."),
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Fetch https://<target>/ and show every redirect, its timing and the final headers."""
+    try:
+        check = HttpCheck(target, ip=_pin_ip(ip), cloaking=cloaking, cache_test=cache_test, redirects=redirects)
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    _report(ctx.obj, check.run(), render_http, verbose, no_findings, as_json)
+
+
+def _pin_ip(value: str | None):
+    """--ip as an IP address object; anything else is a usage error (exit 2)."""
+    try:
+        return ip_address(value) if value else None
+    except ValueError as e:
+        raise typer.BadParameter(str(e), param_hint="--ip")
+
+
+@app.command()
+def port(
+    ctx: typer.Context,
+    target: str = typer.Argument(..., help="Domain, URL or IP address."),
+    ports: list[int] | None = typer.Argument(None, min=1, max=65535, help="TCP ports to test, e.g. 22 3306."),
+    presets: list[str] | None = typer.Option(
+        None, "--preset", help=f"Port group (repeatable): {', '.join(PRESETS)}. Default: web, if no ports are given."),
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Test which TCP ports are open, closed or filtered, and show service banners."""
+    if not ports and not presets:
+        presets = ["web"]
+    unknown = [name for name in presets or [] if name not in PRESETS]
+    if unknown:
+        raise typer.BadParameter(f"unknown preset {unknown[0]!r}; choose from {', '.join(PRESETS)}",
+                                 param_hint="--preset")
+    all_ports = (*(ports or []), *(number for name in presets or [] for number in PRESETS[name]))
+    try:
+        check = PortCheck(target, all_ports)
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    _report(ctx.obj, check.run(), render_port, verbose, no_findings, as_json)
+
+
+@app.command()
+def email(
+    ctx: typer.Context,
+    domain: str = typer.Argument(..., help="Domain or URL."),
+    resolver: str | None = RESOLVER,
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Check a domain's mail setup: MX, SPF, DKIM, DMARC and blocklists."""
+    try:
+        check = EmailCheck(domain, nameserver=_nameserver(ctx.obj, resolver))
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    _report(ctx.obj, check.run(), render_email, verbose, no_findings, as_json)
+
+
+@app.command()
+def recon(
+    ctx: typer.Context,
+    domain: str = typer.Argument(..., help="Domain or URL."),
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Quick full check: whois, dns, ssl and http in parallel, with root-cause findings."""
+    try:
+        check = ReconCheck(domain, ctx.obj)
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    result = check.run()
+    _report(ctx.obj, result, render_recon, verbose, no_findings, as_json, findings=result.all_findings())
+
+
+@app.command()
+def deepscan(
+    ctx: typer.Context,
+    domain: str = typer.Argument(..., help="Domain or URL."),
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Slower full check: recon plus the DNSSEC chain, propagation (A, MX, SOA) and email."""
+    try:
+        check = DeepScanCheck(domain, ctx.obj)
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    _report(ctx.obj, check.run(), render_deepscan, verbose, no_findings, as_json)
+
+
+@app.command()
+def config(ctx: typer.Context):
+    """Edit the settings in an arrow-key menu and save them to config.toml."""
+    path = default_config_path()
+    edited = ConfigWizard(ctx.obj).run()
+    if edited is None:
+        typer.echo("[*] Nothing saved.")
+        return
+    edited.save(path)
+    typer.echo(f"[+] Saved :: {path}")
+
+
+@app.command()
+def update():
+    """Install the newest Domain Scope release (for installs made with install.sh)."""
+    checker = UpdateChecker()
+    tag = checker.latest()
+    if tag is None:
+        typer.echo("[x] Couldn't find a release on GitHub (offline, or no release yet).", err=True)
+        raise typer.Exit(1)
+    if checker.newer() is None:
+        typer.echo(f"[+] Up to date :: {version('domainscope')} (newest release: {tag})")
+        return
+    command = checker.install_command(tag)
+    if command is None:
+        typer.echo("[x] This copy wasn't installed with install.sh / uv: update it the way you installed it.", err=True)
+        raise typer.Exit(1)
+    if os.name == "nt":  # Windows can't replace the scope.exe that is running this command
+        typer.echo("[*] Close this window's scope and run:\n    " + " ".join(f'"{part}"' for part in command))
+        return
+    typer.echo(f"[*] Installing {tag} ...")
+    os.execv(command[0], command)  # becomes uv (this process ends), so nothing of the old version is running
+
