@@ -17,4 +17,6 @@ def _to_json(value):
         return value.name        # Severity.WARNING -> "WARNING"
     if isinstance(value, datetime):
         return value.isoformat() # "2028-09-14T04:00:00+00:00"
+    if isinstance(value, (set, frozenset)):
+        return sorted(value)     # JSON has no sets; sorted so the output is the same every run
     return str(value)            # errors -> their message, IPv4Address -> "1.1.1.1"
