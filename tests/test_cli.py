@@ -8,7 +8,6 @@ import pytest
 from typer.testing import CliRunner
 
 from domainscope.checks.dns import DnsResult
-from domainscope.checks.email import EmailResult
 from domainscope.checks.recon import ReconResult
 from domainscope.checks.ssl import Handshake
 from domainscope.cli import app
@@ -221,19 +220,6 @@ def test_http_cloaking_flag(mock_client):
     assert "HTTP_CLOAKING" in result.output and "Search Engine View" in result.output
 
 
-@patch("domainscope.checks.email.EmailCheck.run")
-def test_email_command(mock_run):
-    mock_run.return_value = EmailResult(DomainTarget("example.com"))
-    result = runner.invoke(app, ["email", "example.com", "--json"])
-
-    assert result.exit_code == 0
-    assert json.loads(result.output)["target"] == "example.com"
-
-
-def test_email_rejects_ip():
-    assert runner.invoke(app, ["email", "192.0.2.1"]).exit_code == 2
-
-
 @patch("domainscope.cli.ReconCheck.run")
 def test_recon_exit_code_counts_every_check(mock_run):
     whois, dns, ssl, http = results()
@@ -283,10 +269,10 @@ def test_dns_modes_exclude_each_other():
 def test_deepscan_exit_code_counts_every_part(mock_run):
     mock_run.return_value = deep_result()
     result = runner.invoke(app, ["deepscan", "example.com", "--json"])
-    assert result.exit_code == 1  # EMAIL_SPF_MISSING is a warning
+    assert result.exit_code == 1  # RECON_ROOT is critical
     data = json.loads(result.output)
-    assert set(data) >= {"recon", "dnssec", "propagation", "email", "findings"}
-    assert "EMAIL_SPF_MISSING" in [finding["code"] for finding in data["findings"]]
+    assert set(data) >= {"recon", "dnssec", "propagation", "findings"}
+    assert "DNS_RESOLVERS_DISAGREE" in [finding["code"] for finding in data["findings"]]
 
 
 @patch("domainscope.cli.ConfigWizard")
@@ -326,7 +312,7 @@ def test_resolver_setting_and_flag_override(mock_resolver, config_file):
 
 @pytest.mark.parametrize("args", [
     ["dns", "example.com", "--resolver", "nope"],
-    ["email", "example.com", "--resolver", "8.8.8"],
+    ["ptr", "1.2.3.4", "--resolver", "8.8.8"],
     ["dns", "example.com", "--trace", "--resolver", "8.8.8.8"],
 ])
 def test_bad_resolver_use_exits_2(args):

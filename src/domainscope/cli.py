@@ -8,7 +8,6 @@ import typer
 
 from domainscope.checks.deepscan import DeepScanCheck
 from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES
-from domainscope.checks.email import EmailCheck
 from domainscope.checks.http import HttpCheck
 from domainscope.checks.port import PortCheck, PRESETS, parse_ports
 from domainscope.checks.ptr import PtrCheck
@@ -28,7 +27,6 @@ from domainscope.helpers.wizard import ConfigWizard
 from domainscope.helpers.target import Target, IPTarget
 from domainscope.render.deepscan import render_deepscan
 from domainscope.render.dns import render_dns
-from domainscope.render.email import render_email
 from domainscope.render.http import render_http, render_http_headers
 from domainscope.render.json import render_json
 from domainscope.render.port import render_port
@@ -275,23 +273,6 @@ def port(
 
 
 @app.command()
-def email(
-    ctx: typer.Context,
-    domain: str = typer.Argument(..., help="Domain or URL."),
-    resolver: str | None = RESOLVER,
-    verbose: int = VERBOSE,
-    no_findings: bool = NO_FINDINGS,
-    as_json: bool = JSON,
-):
-    """Check a domain's mail setup: MX, SPF, DKIM, DMARC and blocklists."""
-    try:
-        check = EmailCheck(domain, nameserver=_nameserver(ctx.obj, resolver))
-    except InvalidTargetError as e:
-        raise typer.BadParameter(str(e))
-    _report(ctx.obj, check.run(), render_email, verbose, no_findings, as_json)
-
-
-@app.command()
 def recon(
     ctx: typer.Context,
     domain: str = typer.Argument(..., help="Domain or URL."),
@@ -316,7 +297,7 @@ def deepscan(
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
 ):
-    """Slower full check: recon plus the DNSSEC chain, propagation (A, MX, SOA) and email."""
+    """Slower full check: recon plus the DNSSEC chain and propagation (A, MX, SOA)."""
     try:
         check = DeepScanCheck(domain, ctx.obj)
     except InvalidTargetError as e:

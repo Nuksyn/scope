@@ -1,7 +1,7 @@
 .\" Man page for scope (Domain Scope). View without installing: man ./src/domainscope/data/scope.1
 .TH SCOPE 1 "2026-12-12" "Domain Scope 0.3.0" "User Commands"
 .SH NAME
-scope \- domain and network diagnostics for hosting support (DNS, WHOIS, SSL, HTTP, ports, mail)
+scope \- domain and network diagnostics for hosting support (DNS, WHOIS, SSL, HTTP, ports)
 .SH SYNOPSIS
 .B scope
 .RB [ \-\-version ]
@@ -19,8 +19,8 @@ scope \- domain and network diagnostics for hosting support (DNS, WHOIS, SSL, HT
 .SH DESCRIPTION
 .B scope
 checks a customer's domain or IP the way a support engineer would: who registered it,
-what its DNS says, whether its certificate is trusted, how the website answers, which ports
-are open and whether its mail setup is valid.
+what its DNS says, whether its certificate is trusted, how the website answers, and which ports
+are open.
 .PP
 Every command prints a
 .B Findings
@@ -258,20 +258,6 @@ from
 if it exists, or else the domain itself, and shown as
 .B Mail server
 with where it came from.
-.SS email \fIdomain\fR
-Mail setup: MX, SPF (including the 10\-lookup limit across includes), DMARC, DKIM at a list
-of known selectors, and the MX servers' IPv4 addresses on six DNS blocklists.
-Takes
-.B \-\-resolver
-like
-.B dns
-(Spamhaus and Barracuda refuse queries from public resolvers).
-Each DKIM key is marked
-.B confirmed
-(its CNAME points to the provider),
-.B consistent
-(MX or SPF point to the same provider) or
-.BR "name only" .
 .SS recon \fIdomain\fR
 .BR whois ", " dns ", " ssl " and " http
 in parallel. One Findings section for all of them, root causes first (e.g. "the site is down
@@ -283,8 +269,7 @@ does, plus the DNSSEC chain
 .RB ( "dns \-\-dnssec" ),
 propagation of A, MX and SOA
 .RB ( "dns \-\-propagation" ;
-a different SOA serial means a zone change not yet seen everywhere) and
-.BR email ,
+a different SOA serial means a zone change not yet seen everywhere),
 all in parallel, with one Findings section. Slower: allow several seconds.
 .SS config (no arguments)
 Edit the settings under
@@ -354,16 +339,11 @@ HTTP User-Agent for http and whois, e.g. a browser's, for sites that block unkno
 once a day, say when a newer release is out (default true)
 .TP
 .B resolver
-resolver for dns, ptr and email: an IP or google, cloudflare, quad9, opendns (default empty: the machine's own)
+resolver for dns and ptr: an IP or google, cloudflare, quad9, opendns (default empty: the machine's own)
 .RE
 .TP
 .I ~/.local/state/domainscope/log/errors.log
 Every caught error with its traceback. Never rotated; past 200 MB each run prints a warning.
-.TP
-.I data/dkim_selectors.toml
-(inside the package) the DKIM selectors
-.B email
-tries, with their providers.
 .SH EXAMPLES
 .SS Everyday checks
 .TP
@@ -371,7 +351,7 @@ tries, with their providers.
 Quick overall check: registration, DNS, certificate and website, root causes first.
 .TP
 .B scope deepscan example.com
-Everything recon does, plus DNSSEC, propagation and mail. Takes several seconds.
+Everything recon does, plus DNSSEC and propagation. Takes several seconds.
 .TP
 .B scope recon https://www.example.com/shop/cart
 Any URL works: protocol, path and port are stripped.
@@ -478,17 +458,13 @@ IMAP over TLS: type a1 CAPABILITY.
 .TP
 .B scope connect example.com 80
 Send an HTTP request by hand: GET / HTTP/1.1, Host: example.com, then an empty line.
-.SS Mail
-.TP
-.B scope email example.com
-MX, SPF lookup count, DMARC, DKIM and blocklists.
 .SS Output and settings
 .TP
 .B scope recon example.com \-\-no\-findings
 Data only, without the Findings section.
 .TP
-.B scope email example.com \-\-json | python3 \-m json.tool
-Mail check as JSON for scripts, pretty-printed.
+.B scope dns example.com \-\-json | python3 \-m json.tool
+DNS records as JSON for scripts, pretty-printed.
 .TP
 .B scope recon example.com; echo $?
 The exit code: 0 fine, 1 problems found, 2 bad input.

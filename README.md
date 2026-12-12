@@ -1,6 +1,6 @@
 # Domain Scope
 
-A command-line tool for diagnosing domains: DNS, registration, certificates, websites, ports and mail, with plain-language findings first and the raw data after.
+A command-line tool for diagnosing domains: DNS, registration, certificates, websites and ports, with plain-language findings first and the raw data after.
 
 ```
 $ scope recon example.com
@@ -35,14 +35,13 @@ uv tool install "domainscope @ https://github.com/Nuksyn/scope/archive/master.ta
 | Command | What it checks |
 |---|---|
 | `scope recon <domain>` | Quick overall check: whois + dns + ssl + http, root causes first |
-| `scope deepscan <domain>` | recon plus DNSSEC, propagation and mail |
+| `scope deepscan <domain>` | recon plus DNSSEC and propagation |
 | `scope dns <domain>` | Records (`-t` any type), `--trace`, `--propagation`, `--dnssec`, `--resolver` |
 | `scope whois <domain or IP>` | Registrar, expiry, registry statuses; network owner for an IP |
 | `scope ssl <domain>` | Trust, expiry, names covered; `--port` (STARTTLS on 25/587), `--ip` |
 | `scope http <domain>` | Redirect chain, timings, headers, cache, mixed content, broken images; `--redirects`, `--cache-test`, `--cloaking`, `--ip` |
 | `scope port <domain or IP>` | Open / closed / filtered ports: `-p 22,80,8000-8010`, presets (`--preset mail` tests the mailbox server, `cpanel`, …) |
 | `scope connect <host> <port>` | Type to a server like telnet; `--tls` / `--starttls` like `openssl s_client` (e.g. SMTP by hand) |
-| `scope email <domain>` | MX, SPF lookup limit, DMARC, DKIM, blocklists |
 | `scope ptr <IP>` | Reverse DNS |
 | `scope config` | Edit settings in a menu |
 | `scope update` | Install the newest release |
@@ -58,7 +57,7 @@ scope http example.com --ip 192.0.2.10       # test the site on a specific serve
 scope dns example.com --propagation -t A -t MX   # has a DNS change reached every resolver?
 scope ssl mail.example.com -p 587             # mail certificate via STARTTLS
 scope http example.com --redirects            # do http:// and www end on the same https:// page?
-scope email example.com --json                # for scripts
+scope dns example.com --json                  # for scripts
 ```
 
 ## Development
