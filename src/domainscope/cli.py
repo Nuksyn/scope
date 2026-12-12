@@ -211,6 +211,8 @@ def http(
     as_json: bool = JSON,
 ):
     """Fetch https://<target>/ and show every redirect, its timing and the final headers."""
+    # TODO: --user-agent option for one run, overriding the `user_agent` setting
+    #  (set_user_agent() before HttpCheck; --cloaking keeps its own visitor User-Agents).
     try:
         check = HttpCheck(target, ip=_pin_ip(ip), cloaking=cloaking, cache_test=cache_test, redirects=redirects)
     except InvalidTargetError as e:
