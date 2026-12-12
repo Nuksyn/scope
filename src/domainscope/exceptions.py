@@ -52,3 +52,19 @@ class WhoisTimeoutError(WhoisError):
 
 class RdapUnsupportedError(WhoisError):
     """No RDAP server is listed for this TLD or IP range (classic WHOIS may still work)."""
+
+
+class SslError(DomainScopeError):
+    """A TLS connection or handshake failed (before any certificate could be read)."""
+
+
+class SslConnectError(SslError):
+    """The TCP connection failed: refused, unreachable or the name doesn't resolve."""
+
+
+class SslTimeoutError(SslError):
+    """The server didn't answer in time."""
+
+
+class SslHandshakeError(SslError):
+    """The TCP connection worked but the TLS handshake didn't (e.g. no TLS on that port)."""
