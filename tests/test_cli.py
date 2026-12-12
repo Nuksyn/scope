@@ -261,5 +261,6 @@ def test_dns_trace_uses_first_type():
     mock_trace.assert_called_once_with("MX")
 
 
-def test_dns_trace_and_propagation_together_exit_2():
+def test_dns_modes_exclude_each_other():
     assert runner.invoke(app, ["dns", "example.com", "--trace", "--propagation"]).exit_code == 2
+    assert runner.invoke(app, ["dns", "example.com", "--dnssec", "--trace"]).exit_code == 2

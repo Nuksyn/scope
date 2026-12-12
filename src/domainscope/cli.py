@@ -94,6 +94,7 @@ def dns(
     propagation: bool = typer.Option(False, "--propagation",
                                      help="Ask your resolver and public ones (Google, Cloudflare, Quad9, OpenDNS) "
                                           "and compare. Default type: A."),
+    dnssec: bool = typer.Option(False, "--dnssec", help="Check the DNSSEC chain of trust from the root down."),
     verbose: int = VERBOSE,
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
@@ -101,9 +102,11 @@ def dns(
     """Look up a domain's DNS records."""
     try:
         check = DnsCheck(domain)
-        if trace and propagation:
-            raise typer.BadParameter("use --trace or --propagation, not both")
-        if trace:
+        if trace + propagation + dnssec > 1:  # bools add up as 0/1
+            raise typer.BadParameter("use only one of --trace, --propagation, --dnssec")
+        if dnssec:
+            result = check.dnssec()
+        elif trace:
             result = check.trace(record_types[0] if record_types else "A")
         elif propagation:
             result = check.propagation(tuple(record_types) if record_types else ("A",))

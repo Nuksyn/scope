@@ -2,6 +2,7 @@ from domainscope.checks.dns import DnsResult, RecordSet, ResolverAnswer
 from domainscope.exceptions import DnsNxDomainError, DnsTimeoutError
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.printer import Printer, HEADER_LEAD
+from domainscope.helpers.dnssec import ZoneSecurity
 from domainscope.helpers.target import DomainTarget
 from domainscope.helpers.trace import TraceStep
 from domainscope.render.dns import render_dns
@@ -97,3 +98,14 @@ def test_propagation_marks_the_odd_one_out(capsys):
     assert "[+] Local   :: 192.0.2.2" in lines
     assert "[!] Quad9   :: 192.0.2.1" in lines
     assert "[x] OpenDNS :: timed out" in lines
+
+
+def test_dnssec_chain_as_a_tree(capsys):
+    chain = (ZoneSecurity(".", "secure", ("20326 alg 8",), ("20326 KSK alg 8",)),
+             ZoneSecurity("com.", "bogus", ("1 alg 13",), problem="no DNSKEY matches the parent's DS"))
+    lines = render(capsys, DnsResult(TARGET, dnssec=chain))
+    assert lines[0].startswith(HEADER_LEAD + "DNSSEC Chain")
+    assert "[+] .         :: secure" in lines
+    assert "[x]   └─ com. :: bogus: no DNSKEY matches the parent's DS" in lines
+    assert not any("DNSKEY ::" in line for line in lines)  # records only with -v
+    assert "      DNSKEY  :: 20326 KSK alg 8" in render(capsys, DnsResult(TARGET, dnssec=chain), verbosity=1)

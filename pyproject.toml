@@ -29,3 +29,5 @@ scope = "domainscope.cli:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# dnspython imports DSA support, which cryptography marks deprecated (same filter as helpers/dnssec.py)
+filterwarnings = ["ignore:DSA is deprecated"]

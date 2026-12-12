@@ -13,6 +13,9 @@ def render_dns(result: DnsResult, printer: Printer,
     if result.propagation:
         _render_propagation(result, printer)
         return
+    if result.dnssec:
+        _render_dnssec(result, printer, verbosity)
+        return
     if result.error is not None:
         return  # e.g. NXDOMAIN: the finding already explains it, there are no records
 
@@ -60,3 +63,21 @@ def _render_propagation(result: DnsResult, printer: Printer) -> None:
                 else:
                     printer.line(answer.resolver, answer.summary,
                                  status=Status.OK if answer.summary == usual else Status.WARN)
+
+
+DNSSEC_STATUS = {"secure": Status.OK, "insecure": Status.ABSENT, "bogus": Status.FAIL}
+
+
+def _render_dnssec(result: DnsResult, printer: Printer, verbosity: int) -> None:
+    """The chain as an indented tree, root first; -v shows the DS and DNSKEY records of each zone."""
+    with printer.section("DNSSEC Chain"):
+        for depth, link in enumerate(result.dnssec):
+            branch = "  " * depth + ("└─ " if depth else "")
+            value = link.status if link.problem is None else f"{link.status}: {link.problem}"
+            printer.line(branch + link.zone, value, status=DNSSEC_STATUS[link.status])
+            if verbosity >= 1:
+                indent = "  " * (depth + 1)
+                for ds in link.ds:
+                    printer.line(indent + "DS", ds)
+                for key in link.keys:
+                    printer.line(indent + "DNSKEY", key)

@@ -9,6 +9,7 @@ from domainscope.exceptions import (
     DnsError,
     DnsNxDomainError,
 )
+from domainscope.helpers.dnssec import DnssecChain, ZoneSecurity, BOGUS, INSECURE
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.resolver import DnsResolver, RecordSet
 from domainscope.helpers.target import Target, DomainTarget
@@ -44,6 +45,7 @@ class DnsResult:
     records: list[RecordSet] = field(default_factory=list)
     trace: tuple[TraceStep, ...] = ()  # --trace: every server asked, root first
     propagation: tuple[ResolverAnswer, ...] = ()  # --propagation: per type, per resolver
+    dnssec: tuple[ZoneSecurity, ...] = ()  # --dnssec: the chain of trust, root first
     failed: dict[str, DnsError] = field(default_factory=dict)  # rtype -> why it failed
     findings: list[Finding] = field(default_factory=list)
     error: DnsError | None = None  # set when the whole lookup is pointless (NXDOMAIN)
@@ -96,6 +98,27 @@ class DnsCheck:
             return result
         if result.trace[-1].rcode == "NXDOMAIN":
             result.findings.append(self._nxdomain_finding())
+        return result
+
+    def dnssec(self) -> DnsResult:
+        """Check the DNSSEC chain of trust from the root down to this name's zone."""
+        result = DnsResult(self.target)
+        try:
+            result.dnssec = tuple(DnssecChain(DnsTracer(self._resolver)).check(self.target.name))
+        except DnsError as e:
+            result.error = e
+            result.findings.append(Finding(Severity.WARNING, "DNSSEC_CHECK_FAILED", f"The DNSSEC check stopped: {e}"))
+            return result
+        last = result.dnssec[-1]
+        if last.status == BOGUS:
+            result.findings.append(Finding(
+                Severity.CRITICAL, "DNSSEC_BROKEN",
+                f"DNSSEC is broken at {last.zone}: {last.problem}. Validating resolvers (Google, Cloudflare, "
+                "Quad9 and most ISPs) answer SERVFAIL, so the domain looks down for most users. Fix the keys, "
+                "or remove the DS record at the registrar."))
+        elif last.status == INSECURE:
+            result.findings.append(Finding(Severity.INFO, "DNSSEC_UNSIGNED",
+                                           f"{last.zone} is not signed (no DS record at its parent zone)."))
         return result
 
     def propagation(self, types: tuple[str, ...] = ("A",)) -> DnsResult:

@@ -93,6 +93,17 @@ OpenDNS (208.67.222.222) for each
 (default A) and compare. An answer that differs from the most common one is marked
 .BR [!] .
 CDNs and geo\-DNS legitimately answer differently per resolver.
+.TP
+.B \-\-dnssec
+The DNSSEC chain of trust from the root down to the domain's zone, as a tree: each zone is
+secure, insecure (not signed) or bogus (broken, with the reason). A broken chain makes validating
+resolvers answer SERVFAIL.
+.B \-v
+shows each zone's DS and DNSKEY records. Use only one of
+.BR \-\-trace ,
+.BR \-\-propagation ,
+.B \-\-dnssec
+at a time.
 .SS ptr \fIip\fR
 Reverse DNS name of an IPv4 or IPv6 address. A missing PTR is information only.
 .SS whois \fItarget\fR
