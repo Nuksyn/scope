@@ -7,7 +7,7 @@ import dns.rdatatype
 import dns.rrset
 import pytest
 
-from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES, RecordSet
+from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES, PUBLIC_RESOLVERS, RecordSet
 from domainscope.helpers.resolver import DnsResolver
 from domainscope.exceptions import (
     InvalidDomainError,
@@ -128,3 +128,42 @@ def test_missing_ok_turns_nxdomain_into_none_without_logging(mock_resolver, capl
     mock_resolver.return_value.resolve.side_effect = dns.resolver.NXDOMAIN()
     assert DnsResolver().lookup("nope._domainkey.example.com", dns.rdatatype.TXT, missing_ok=True) is None
     assert caplog.text == ""
+
+
+# --propagation: each resolver IP gets its own fake answer.
+
+def resolvers_answering(answers: dict):
+    """A stand-in DnsResolver class: answers[ip] is a RecordSet, None (no records) or an exception."""
+    class FakeResolver:
+        def __init__(self, nameserver=None):
+            self.answer = answers.get(nameserver, answers.get("default"))
+
+        def lookup(self, name, rdtype):
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return self.answer
+    return FakeResolver
+
+
+OLD, NEW = RecordSet("A", 300, ("192.0.2.1",)), RecordSet("A", 300, ("192.0.2.2",))
+
+
+def test_propagation_agreeing_resolvers():
+    with patch("domainscope.checks.dns.DnsResolver", resolvers_answering({"default": NEW})):
+        result = DnsCheck("example.com").propagation(("A",))
+    assert [a.resolver for a in result.propagation] == list(PUBLIC_RESOLVERS)
+    assert {a.summary for a in result.propagation} == {"192.0.2.2"} and result.findings == []
+
+
+def test_propagation_disagreement_ignores_order_and_failures():
+    reordered = RecordSet("A", 60, ("192.0.2.2", "192.0.2.1"))
+    same = RecordSet("A", 300, ("192.0.2.1", "192.0.2.2"))
+    with patch("domainscope.checks.dns.DnsResolver",
+               resolvers_answering({"default": same, "8.8.8.8": reordered, "1.1.1.1": DnsTimeoutError("t")})):
+        result = DnsCheck("example.com").propagation(("A",))
+    assert result.findings == []  # same records, other order and TTL; a timeout isn't a different answer
+    with patch("domainscope.checks.dns.DnsResolver",
+               resolvers_answering({"default": NEW, "9.9.9.9": OLD, "208.67.222.222": DnsNxDomainError("nx")})):
+        result = DnsCheck("example.com").propagation(("A",))
+    assert [f.code for f in result.findings] == ["DNS_RESOLVERS_DISAGREE"]
+    assert {a.resolver: a.summary for a in result.propagation}["OpenDNS"] == "NXDOMAIN"

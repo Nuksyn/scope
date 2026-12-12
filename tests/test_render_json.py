@@ -24,6 +24,7 @@ def test_dns_result_as_json():
         "target": "example.com",
         "records": [{"rtype": "A", "ttl": 300, "values": ["1.2.3.4"]}],
         "trace": [],
+        "propagation": [],
         "failed": {"MX": "timed out"},
         "findings": [{"severity": "WARNING", "code": "DNS_LOOKUP_FAILED", "message": "MX failed"}],
         "error": None,

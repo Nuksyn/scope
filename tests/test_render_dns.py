@@ -1,4 +1,4 @@
-from domainscope.checks.dns import DnsResult, RecordSet
+from domainscope.checks.dns import DnsResult, RecordSet, ResolverAnswer
 from domainscope.exceptions import DnsNxDomainError, DnsTimeoutError
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.printer import Printer, HEADER_LEAD
@@ -87,3 +87,13 @@ def test_trace_verbose_lists_nameservers_and_no_record(capsys):
     lines = render(capsys, DnsResult(TARGET, trace=(TRACE[0], no_record)), verbosity=1)
     assert "         :: a.gtld.test." in lines
     assert "[-] com. :: a.gtld.test. (192.0.2.10), 30 ms: NOERROR, no such record" in lines
+
+
+def test_propagation_marks_the_odd_one_out(capsys):
+    answers = (ResolverAnswer("Local", "A", ("192.0.2.2",)), ResolverAnswer("Google", "A", ("192.0.2.2",)),
+               ResolverAnswer("Quad9", "A", ("192.0.2.1",)), ResolverAnswer("OpenDNS", "A", error="timed out"))
+    lines = render(capsys, DnsResult(TARGET, propagation=answers))
+    assert lines[0].startswith(HEADER_LEAD + "Propagation: A")
+    assert "[+] Local   :: 192.0.2.2" in lines
+    assert "[!] Quad9   :: 192.0.2.1" in lines
+    assert "[x] OpenDNS :: timed out" in lines

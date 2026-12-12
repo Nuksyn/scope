@@ -259,3 +259,7 @@ def test_dns_trace_uses_first_type():
         mock_trace.return_value = DnsResult(TARGET)
         runner.invoke(app, ["dns", "example.com", "--trace", "-t", "MX", "-t", "TXT"])
     mock_trace.assert_called_once_with("MX")
+
+
+def test_dns_trace_and_propagation_together_exit_2():
+    assert runner.invoke(app, ["dns", "example.com", "--trace", "--propagation"]).exit_code == 2

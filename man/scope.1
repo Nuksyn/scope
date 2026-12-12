@@ -85,6 +85,14 @@ one row per server asked (zone, server, time, referral or answer). Traces the fi
 (default A);
 .B \-v
 lists each referral's nameservers.
+.TP
+.B \-\-propagation
+Ask the machine's own resolver and Google (8.8.8.8), Cloudflare (1.1.1.1), Quad9 (9.9.9.9) and
+OpenDNS (208.67.222.222) for each
+.B \-\-type
+(default A) and compare. An answer that differs from the most common one is marked
+.BR [!] .
+CDNs and geo\-DNS legitimately answer differently per resolver.
 .SS ptr \fIip\fR
 Reverse DNS name of an IPv4 or IPv6 address. A missing PTR is information only.
 .SS whois \fItarget\fR

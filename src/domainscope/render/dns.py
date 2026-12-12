@@ -10,6 +10,9 @@ def render_dns(result: DnsResult, printer: Printer,
     if result.trace:
         _render_trace(result, printer, verbosity)
         return
+    if result.propagation:
+        _render_propagation(result, printer)
+        return
     if result.error is not None:
         return  # e.g. NXDOMAIN: the finding already explains it, there are no records
 
@@ -42,3 +45,18 @@ def _render_trace(result: DnsResult, printer: Printer, verbosity: int) -> None:
             else:
                 no_records = "NOERROR, no such record" if step.rcode == "NOERROR" else step.rcode
                 printer.line(step.zone, f"{asked}: {no_records}", status=Status.ABSENT)
+
+
+def _render_propagation(result: DnsResult, printer: Printer) -> None:
+    """One section per record type, one row per resolver; answers that differ from the most common one get [!]."""
+    for rtype in dict.fromkeys(answer.rtype for answer in result.propagation):  # types in query order
+        answers = [answer for answer in result.propagation if answer.rtype == rtype]
+        summaries = [answer.summary for answer in answers if answer.error is None]
+        usual = max(summaries, key=summaries.count) if summaries else None
+        with printer.section(f"Propagation: {rtype}"):
+            for answer in answers:
+                if answer.error is not None:
+                    printer.line(answer.resolver, answer.error, status=Status.FAIL)
+                else:
+                    printer.line(answer.resolver, answer.summary,
+                                 status=Status.OK if answer.summary == usual else Status.WARN)

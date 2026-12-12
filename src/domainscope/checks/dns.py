@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import dns.rdatatype
@@ -14,6 +15,26 @@ from domainscope.helpers.target import Target, DomainTarget
 from domainscope.helpers.trace import DnsTracer, TraceStep
 
 DEFAULT_TYPES = ("A", "AAAA", "CNAME", "MX", "NS", "TXT", "DS", "CAA")
+# --propagation: the machine's own resolver plus well-known public ones (name -> IP; None = own)
+PUBLIC_RESOLVERS = {"Local": None, "Google": "8.8.8.8", "Cloudflare": "1.1.1.1",
+                    "Quad9": "9.9.9.9", "OpenDNS": "208.67.222.222"}
+
+
+@dataclass(frozen=True)
+class ResolverAnswer:
+    """What one resolver says for one record type."""
+    resolver: str                      # e.g. "Google"
+    rtype: str
+    values: tuple[str, ...] = ()       # sorted, so the same records in another order still match
+    nxdomain: bool = False
+    error: str | None = None           # the lookup failed: not counted as a disagreement
+
+    @property
+    def summary(self) -> str:
+        """What gets compared between resolvers."""
+        if self.nxdomain:
+            return "NXDOMAIN"
+        return ", ".join(self.values) or "no records"
 
 
 @dataclass
@@ -22,6 +43,7 @@ class DnsResult:
     target: DomainTarget
     records: list[RecordSet] = field(default_factory=list)
     trace: tuple[TraceStep, ...] = ()  # --trace: every server asked, root first
+    propagation: tuple[ResolverAnswer, ...] = ()  # --propagation: per type, per resolver
     failed: dict[str, DnsError] = field(default_factory=dict)  # rtype -> why it failed
     findings: list[Finding] = field(default_factory=list)
     error: DnsError | None = None  # set when the whole lookup is pointless (NXDOMAIN)
@@ -75,6 +97,34 @@ class DnsCheck:
         if result.trace[-1].rcode == "NXDOMAIN":
             result.findings.append(self._nxdomain_finding())
         return result
+
+    def propagation(self, types: tuple[str, ...] = ("A",)) -> DnsResult:
+        """Ask several resolvers the same questions (in parallel) and flag where they disagree."""
+        rdtypes = [self._to_rdtype(rtype) for rtype in types]
+        questions = [(name, ip, rdtype) for rdtype in rdtypes for name, ip in PUBLIC_RESOLVERS.items()]
+        with ThreadPoolExecutor(max_workers=len(PUBLIC_RESOLVERS)) as pool:
+            answers = tuple(pool.map(lambda question: self._ask(*question), questions))
+        result = DnsResult(self.target, propagation=answers)
+        for rdtype in rdtypes:
+            rtype = dns.rdatatype.to_text(rdtype)
+            seen = {a.summary for a in answers if a.rtype == rtype and a.error is None}
+            if len(seen) > 1:
+                result.findings.append(Finding(
+                    Severity.INFO, "DNS_RESOLVERS_DISAGREE",
+                    f"Resolvers give different {rtype} answers. After a recent change this is propagation: "
+                    "the old answer stays cached until its TTL runs out. Normal for CDNs and geo-DNS, "
+                    "which answer differently per location."))
+        return result
+
+    def _ask(self, resolver: str, ip: str | None, rdtype: dns.rdatatype.RdataType) -> ResolverAnswer:
+        rtype = dns.rdatatype.to_text(rdtype)
+        try:
+            record_set = DnsResolver(ip).lookup(self.target.name, rdtype)
+        except DnsNxDomainError:
+            return ResolverAnswer(resolver, rtype, nxdomain=True)
+        except DnsError as e:
+            return ResolverAnswer(resolver, rtype, error=str(e))
+        return ResolverAnswer(resolver, rtype, tuple(sorted(record_set.values)) if record_set else ())
 
     @staticmethod
     def _to_rdtype(rtype: str) -> dns.rdatatype.RdataType:

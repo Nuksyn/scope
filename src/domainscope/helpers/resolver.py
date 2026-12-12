@@ -29,8 +29,11 @@ class RecordSet:
 class DnsResolver:
     """Asks the machine's own resolvers; turns dnspython errors into ours (and logs them)."""
 
-    def __init__(self):
-        self._resolver = dns.resolver.Resolver()
+    def __init__(self, nameserver: str | None = None):
+        """nameserver: ask this resolver IP instead of the machine's own (e.g. 8.8.8.8)."""
+        self._resolver = dns.resolver.Resolver(configure=nameserver is None)
+        if nameserver:
+            self._resolver.nameservers = [nameserver]
         self._resolver.lifetime = TIMEOUT_SECONDS
 
     def lookup(self, name: str | dns.name.Name, rdtype: dns.rdatatype.RdataType,
