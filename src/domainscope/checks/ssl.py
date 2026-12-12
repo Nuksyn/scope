@@ -62,6 +62,7 @@ class SslResult:
     target: Target
     port: int
     ip: str | None = None                     # the address actually connected to
+    pinned: bool = False                      # True when --ip chose that address
     protocol: str | None = None               # e.g. TLSv1.3
     cipher: str | None = None
     trusted: bool | None = None               # chain + name verified against the certifi CA list
@@ -94,7 +95,7 @@ class SslCheck:
         self._warn_days = warn_days
 
     def run(self) -> SslResult:
-        result = SslResult(self.target, self.port)
+        result = SslResult(self.target, self.port, pinned=self._ip is not None)
         try:
             handshake = self._handshake()
         except SslError as e:

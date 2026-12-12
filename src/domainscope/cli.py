@@ -1,10 +1,12 @@
 
 from importlib.metadata import version
+from ipaddress import ip_address
 
 import typer
 
 from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES
 from domainscope.checks.ptr import PtrCheck
+from domainscope.checks.ssl import SslCheck
 from domainscope.checks.whois import DomainWhoisCheck, IpWhoisCheck
 from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, ConfigError
 from domainscope.helpers.config import Config, default_config_path
@@ -15,6 +17,7 @@ from domainscope.helpers.target import Target, IPTarget
 from domainscope.render.dns import render_dns
 from domainscope.render.json import render_json
 from domainscope.render.ptr import render_ptr
+from domainscope.render.ssl import render_ssl
 from domainscope.render.whois import render_domain_whois, render_ip_whois
 
 app = typer.Typer(no_args_is_help=True)
@@ -118,3 +121,24 @@ def whois(
     else:
         result, render = DomainWhoisCheck(parsed, warn_days=ctx.obj.domain_expiry_warn_days).run(), render_domain_whois
     _report(ctx.obj, result, render, verbose, no_findings, as_json)
+
+
+@app.command()
+def ssl(
+    ctx: typer.Context,
+    target: str = typer.Argument(..., help="Domain, URL or IP address."),
+    port: int = typer.Option(443, "--port", "-p", min=1, max=65535, help="TCP port (e.g. 465, 993, 995)."),
+    ip: str | None = typer.Option(None, "--ip", help="Connect to this IP, but still send and verify the domain."),
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Check a server's TLS certificate: trust, expiry, names and chain."""
+    try:
+        pinned = ip_address(ip) if ip else None
+        check = SslCheck(target, port=port, ip=pinned, warn_days=ctx.obj.ssl_expiry_warn_days)
+    except ValueError as e:  # ip_address() on a bad --ip
+        raise typer.BadParameter(str(e), param_hint="--ip")
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    _report(ctx.obj, check.run(), render_ssl, verbose, no_findings, as_json)

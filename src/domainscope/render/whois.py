@@ -1,8 +1,7 @@
-from datetime import datetime, timezone
-
 from domainscope.checks.whois import DomainWhoisResult, IpWhoisResult
 from domainscope.helpers.printer import Printer, Status
 from domainscope.render.findings import render_findings
+from domainscope.render.format import optional, day, days_left
 
 
 def render_domain_whois(result: DomainWhoisResult, printer: Printer,
@@ -21,17 +20,17 @@ def render_domain_whois(result: DomainWhoisResult, printer: Printer,
                      status=Status.OK if result.registered else Status.ABSENT)
         if not result.registered:
             return
-        _optional(printer, "Registrar", result.registrar)
-        _optional(printer, "Created", _day(result.created))
+        optional(printer, "Registrar", result.registrar)
+        optional(printer, "Created", day(result.created))
         if result.expires:
-            printer.line("Expires", f"{_day(result.expires)} ({_days_left(result.expires)})")
+            printer.line("Expires", f"{day(result.expires)} ({days_left(result.expires)})")
         if verbosity >= 1:
-            _optional(printer, "Updated", _day(result.updated))
+            optional(printer, "Updated", day(result.updated))
         for status in result.statuses:
             printer.line("Status", status)
         for nameserver in result.nameservers:
             printer.line("Nameserver", nameserver)
-        _optional(printer, "Abuse", result.abuse_email)
+        optional(printer, "Abuse", result.abuse_email)
         if verbosity >= 1:
             printer.line("Source", result.source)
 
@@ -42,12 +41,12 @@ def render_ip_whois(result: IpWhoisResult, printer: Printer,
     render_findings(printer, result.findings, show_findings)
     with printer.section("IP Registration"):
         if result.error is None:
-            _optional(printer, "Network", result.network)
-            _optional(printer, "Name", result.name)
-            _optional(printer, "Range", result.ip_range)
-            _optional(printer, "Country", result.country)
-            _optional(printer, "Organisation", result.organisation)
-            _optional(printer, "Abuse", result.abuse_email)
+            optional(printer, "Network", result.network)
+            optional(printer, "Name", result.name)
+            optional(printer, "Range", result.ip_range)
+            optional(printer, "Country", result.country)
+            optional(printer, "Organisation", result.organisation)
+            optional(printer, "Abuse", result.abuse_email)
             if verbosity >= 1:
                 printer.line("Source", result.source)
         for name in result.ptr:  # shown even when RDAP failed: it's a separate lookup
@@ -69,17 +68,3 @@ def _render_raw(result: DomainWhoisResult, printer: Printer) -> None:
             else:
                 printer.line("", line)
 
-
-def _optional(printer: Printer, label: str, value: str | None) -> None:
-    """A row only when there is a value (registries leave many fields out)."""
-    if value:
-        printer.line(label, value)
-
-
-def _day(value: datetime | None) -> str | None:
-    return f"{value:%Y-%m-%d}" if value else None
-
-
-def _days_left(expires: datetime) -> str:
-    days = (expires - datetime.now(timezone.utc)).days
-    return f"in {days} days" if days >= 0 else f"{-days} days ago"

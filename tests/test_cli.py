@@ -5,8 +5,10 @@ import dns.resolver
 import pytest
 from typer.testing import CliRunner
 
+from domainscope.checks.ssl import Handshake
 from domainscope.cli import app
 from domainscope.helpers.http import make_client
+from tests.cert_fakes import make_cert
 from tests.rdap_fakes import transport
 from tests.test_dns import fake_resolve
 
@@ -124,3 +126,20 @@ def test_whois_warn_days_from_config(mock_client, config_file):
 
 def test_whois_bad_input_exits_2():
     assert runner.invoke(app, ["whois", "1.1.1.0/24"]).exit_code == 2
+
+
+@patch("domainscope.checks.ssl.SslCheck._connect")
+def test_ssl_expiring_uses_config_threshold(mock_connect, config_file):
+    config_file.write_text("ssl_expiry_warn_days = 1000\n")
+    mock_connect.return_value = Handshake("192.0.2.10", "TLSv1.3", "TLS_AES_256_GCM_SHA384", (make_cert(),))
+    result = runner.invoke(app, ["ssl", "example.com", "--ip", "192.0.2.10", "-p", "8443"])
+
+    assert result.exit_code == 1
+    assert "SSL_EXPIRING" in result.output
+    assert "192.0.2.10 port 8443 (pinned with --ip)" in result.output
+
+
+@pytest.mark.parametrize("args", [["ssl", "example.com", "--ip", "nope"], ["ssl", "example.com", "-p", "0"],
+                                  ["ssl", "1.1.1.0/24"]])
+def test_ssl_bad_input_exits_2(args):
+    assert runner.invoke(app, args).exit_code == 2
