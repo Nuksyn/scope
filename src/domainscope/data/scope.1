@@ -1,4 +1,4 @@
-.\" Man page for scope (Domain Scope). View without installing: man ./man/scope.1
+.\" Man page for scope (Domain Scope). View without installing: man ./src/domainscope/data/scope.1
 .TH SCOPE 1 "2026-12-12" "Domain Scope 0.3.0" "User Commands"
 .SH NAME
 scope \- domain and network diagnostics for hosting support (DNS, WHOIS, SSL, HTTP, ports, mail)
@@ -275,24 +275,103 @@ Every caught error with its traceback. Never rotated; past 200 MB each run print
 .B email
 tries, with their providers.
 .SH EXAMPLES
+.SS Everyday checks
 .TP
 .B scope recon example.com
-Quick overall check.
+Quick overall check: registration, DNS, certificate and website, root causes first.
+.TP
+.B scope deepscan example.com
+Everything recon does, plus DNSSEC, propagation and mail. Takes several seconds.
+.TP
+.B scope recon https://www.example.com/shop/cart
+Any URL works: protocol, path and port are stripped.
+.SS DNS
 .TP
 .B scope dns example.com \-t MX \-t TXT
 Only MX and TXT records.
 .TP
+.B scope dns _dmarc.example.com \-t TXT
+One specific record.
+.TP
+.B scope dns example.com \-v
+All default types with their TTLs.
+.TP
+.B scope dns example.com \-\-resolver cloudflare
+Ask 1.1.1.1 instead of your own resolver (also google, quad9, opendns, or any IP).
+.TP
+.B scope dns example.com \-\-trace
+Follow the delegation from the root servers to the domain's own nameservers.
+.TP
+.B scope dns example.com \-\-propagation \-t A \-t MX \-t SOA
+Has a change reached every resolver? A different SOA serial means not yet.
+.TP
+.B scope dns example.com \-\-dnssec \-v
+Is the DNSSEC chain intact, with the DS and DNSKEY records of every zone?
+.TP
+.B scope ptr 192.0.2.10
+Reverse DNS name of an IP.
+.SS Registration
+.TP
+.B scope whois example.com
+Registrar, expiry, registry statuses (e.g. clientHold) and nameservers.
+.TP
+.B scope whois 192.0.2.10
+Who owns the network an IP belongs to, and its abuse contact.
+.SS Certificates
+.TP
+.B scope ssl example.com
+Trusted? Expiry, issuer and the names it covers.
+.TP
+.B scope ssl www.example.com
+Does the certificate also cover www?
+.TP
 .B scope ssl mail.example.com \-p 587
 Certificate on the mail submission port, via STARTTLS.
 .TP
+.B scope ssl mail.example.com \-p 993
+IMAP over SSL.
+.SS Websites and servers
+.TP
+.B scope http example.com
+Redirect chain with status codes and timings, key headers, mixed content, broken images.
+.TP
+.B scope http example.com \-v
+Every response header.
+.TP
 .B scope http example.com \-\-ip 192.0.2.10
-Test the website on a new server before DNS points there.
+Test the website on a specific server (e.g. the new or the old host) before or after DNS points there.
+.TP
+.B scope ssl example.com \-\-ip 192.0.2.10
+The certificate that server would present for example.com.
+.TP
+.B scope http example.com \-\-cloaking
+Does Google see something other than visitors do (hidden SEO spam)?
+.TP
+.B scope port example.com
+Web ports: 80, 443, 8080, 8443.
+.TP
+.B scope port example.com 22 3306
+Specific ports.
 .TP
 .B scope port example.com \-\-preset cpanel \-\-preset mail
 Panel and mail ports.
+.SS Mail
 .TP
-.B scope email example.com \-\-json
-Mail check as JSON for scripts.
+.B scope email example.com
+MX, SPF lookup count, DMARC, DKIM and blocklists.
+.SS Output and settings
+.TP
+.B scope recon example.com \-\-no\-findings
+Data only, without the Findings section.
+.TP
+.B scope email example.com \-\-json | python3 \-m json.tool
+Mail check as JSON for scripts, pretty-printed.
+.TP
+.B scope recon example.com; echo $?
+The exit code: 0 fine, 1 problems found, 2 bad input.
+.TP
+.B scope config
+Change settings in an arrow\-key menu.
 .SH NOTES
 No caching: every run queries the network fresh. No root or admin rights are needed.
 .SH SEE ALSO

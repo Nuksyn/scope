@@ -4,6 +4,7 @@
 #   2. uv installs `scope` from GitHub (a download, so git isn't needed), with its own Python if needed
 #   3. adds ~/.local/bin to PATH in your shell's startup file (appended, never overwritten)
 #   4. installs tab completion for `scope` (zsh and bash)
+#   5. installs the man page (`man scope`) into ~/.local/share/man
 # Re-running it updates `scope` to the latest version.
 #
 # Usage:   bash install.sh
@@ -73,6 +74,15 @@ if [ -n "$RC_FILE" ]; then
     say "Installing tab completion for $(basename "$SHELL")"
     "$SHELL" -c '"$0" --install-completion; :' "$TOOL_BIN/scope"  # `; :` keeps the shell as the parent
 fi
+
+# 5. Man page: it ships inside the package, so ask the installed tool's own Python where it is.
+# `man` finds ~/.local/share/man by itself, because ~/.local/bin is on PATH.
+MAN_DIR="$HOME/.local/share/man/man1"
+mkdir -p "$MAN_DIR"
+"$(uv tool dir)/domainscope/bin/python" -c \
+    'import sys; from importlib.resources import files; sys.stdout.write(files("domainscope").joinpath("data/scope.1").read_text(encoding="utf-8"))' \
+    > "$MAN_DIR/scope.1"
+say "Man page installed: man scope"
 
 "$TOOL_BIN/scope" --version
 say "Done. Open a new terminal (or run: source $RC_FILE), then try: scope dns example.com"
