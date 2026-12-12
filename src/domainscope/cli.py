@@ -5,7 +5,8 @@ import typer
 
 from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES
 from domainscope.checks.ptr import PtrCheck
-from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError
+from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, ConfigError
+from domainscope.helpers.config import Config, default_config_path
 from domainscope.helpers.findings import Severity
 from domainscope.helpers.log import default_log_path, setup_logging, size_warning
 from domainscope.helpers.printer import Printer
@@ -23,6 +24,7 @@ def _version_callback(value: bool):
 
 @app.callback()
 def main(
+    ctx: typer.Context,
     show_version: bool = typer.Option(
         False, "--version", "-V", callback=_version_callback, is_eager=True,
         help="Show the version and exit.")):
@@ -33,6 +35,11 @@ def main(
     warning = size_warning(log_path)
     if warning:
         typer.echo(warning, err=True)  # stderr, so it never mixes into the command's output
+    try:
+        ctx.obj = Config.load(default_config_path())  # ctx.obj is how Typer hands it to the command
+    except ConfigError as e:
+        typer.echo(f"[x] Config error: {e}", err=True)
+        raise typer.Exit(2)
 
 
 
@@ -42,17 +49,18 @@ VERBOSE = typer.Option(0, "--verbose", "-v", count=True, help="More detail (-v a
 NO_FINDINGS = typer.Option(False, "--no-findings", help="Hide the findings section.")
 
 
-def _report(result, render, verbose: int, no_findings: bool) -> None:
+def _report(config: Config, result, render, verbose: int, no_findings: bool) -> None:
     """Print the target line and the rendered result, then exit 1 if any problem was found."""
     printer = Printer()
     printer.target(result.target.host)
-    render(result, printer, verbosity=verbose, show_findings=not no_findings)
+    render(result, printer, verbosity=verbose, show_findings=config.show_findings and not no_findings)
     problems = any(finding.severity is not Severity.INFO for finding in result.findings)
     raise typer.Exit(1 if problems else 0)
 
 
 @app.command()
 def dns(
+    ctx: typer.Context,
     domain: str = typer.Argument(..., help="Domain or URL to look up."),
     record_types: list[str] | None = typer.Option(
         None, "--type", "-t", help="Record type to query (repeatable). Default: the common types."),
@@ -64,11 +72,12 @@ def dns(
         result = DnsCheck(domain).run(tuple(record_types) if record_types else DEFAULT_TYPES)
     except (InvalidTargetError, InvalidRecordTypeError) as e:
         raise typer.BadParameter(str(e))  # Typer prints it as a usage error, exit code 2
-    _report(result, render_dns, verbose, no_findings)
+    _report(ctx.obj, result, render_dns, verbose, no_findings)
 
 
 @app.command()
 def ptr(
+    ctx: typer.Context,
     ip: str = typer.Argument(..., help="IPv4 or IPv6 address."),
     verbose: int = VERBOSE,
     no_findings: bool = NO_FINDINGS,
@@ -78,4 +87,4 @@ def ptr(
         result = PtrCheck(ip).run()
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
-    _report(result, render_ptr, verbose, no_findings)
+    _report(ctx.obj, result, render_ptr, verbose, no_findings)

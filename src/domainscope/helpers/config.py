@@ -1,0 +1,37 @@
+from dataclasses import dataclass, fields
+from pathlib import Path
+import tomllib
+
+import platformdirs
+
+from domainscope.exceptions import ConfigError
+
+
+def default_config_path() -> Path:
+    """config.toml in the per-OS user config folder (e.g. ~/.config/domainscope/ on Linux)."""
+    return platformdirs.user_config_path("domainscope", appauthor=False) / "config.toml"
+
+
+@dataclass(frozen=True)
+class Config:
+    """User settings. Every field's default is used when the file (or the setting) is missing."""
+    show_findings: bool = True
+
+    @classmethod
+    def load(cls, path: Path) -> "Config":
+        if not path.exists():
+            return cls()
+        try:
+            data = tomllib.loads(path.read_text(encoding="utf-8"))
+        except (tomllib.TOMLDecodeError, OSError, UnicodeDecodeError) as e:
+            raise ConfigError(f"{path}: {e}") from e
+
+        known = {f.name: f for f in fields(cls)}
+        unknown = sorted(data.keys() - known.keys())
+        if unknown:
+            raise ConfigError(f"{path}: unknown setting(s): {', '.join(unknown)}")
+        for name, value in data.items():
+            expected = type(known[name].default)  # the default's type is the setting's type
+            if type(value) is not expected:       # `is`, so 1 doesn't pass as a bool
+                raise ConfigError(f"{path}: {name} must be {expected.__name__}, got {value!r}")
+        return cls(**data)

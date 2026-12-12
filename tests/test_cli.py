@@ -63,3 +63,21 @@ def test_ptr_timeout_exits_1(mock_resolver):
 def test_ptr_bad_input_exits_2(mock_resolver, bad_input):
     assert runner.invoke(app, ["ptr", bad_input]).exit_code == 2
     mock_resolver.return_value.resolve.assert_not_called()
+
+
+@patch("dns.resolver.Resolver")
+def test_config_can_hide_findings(mock_resolver, config_file):
+    config_file.write_text("show_findings = false\n")
+    mock_resolver.return_value.resolve.side_effect = dns.resolver.NXDOMAIN()
+    result = runner.invoke(app, ["dns", "nope.example"])
+
+    assert result.exit_code == 1  # hidden findings still decide the exit code
+    assert "DNS_NXDOMAIN" not in result.output
+
+
+def test_bad_config_exits_2(config_file):
+    config_file.write_text("colour = 'red'\n")
+    result = runner.invoke(app, ["dns", "example.com"])
+
+    assert result.exit_code == 2
+    assert "Config error" in result.output

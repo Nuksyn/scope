@@ -32,3 +32,7 @@ class DnsNoNameserversError(DnsError):
 
 class InvalidRecordTypeError(DomainScopeError):
     """The requested DNS record type does not exist (e.g. 'AAAAA')."""
+
+
+class ConfigError(DomainScopeError):
+    """The config file can't be read: bad TOML, an unknown setting or a wrong value type."""

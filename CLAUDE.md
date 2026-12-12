@@ -22,7 +22,7 @@ There is an existing project at `https://github.com/Nuksyn/scope` — a Python C
   - Never name them `test_*.py`: they hit the real network and are not pytest tests (real tests live in `tests/`).
 - Claude keeps asking clarifying/design questions when scope or intent is ambiguous, rather than guessing and building the wrong thing.
 - **Keep answers very brief** — short and to the point; expand only when asked.
-- **One file/feature at a time:** before starting a feature or file, Claude gives a short overview of its steps (what each does and why in that order), with a "you are here" marker when useful. Claude then builds one file (plus its tests), runs the tests, and stops for the user's review before moving to the next.
+- **One file/feature at a time:** before starting a feature or file, Claude gives a short overview of its steps (what each does and why in that order), with a "you are here" marker when useful. Claude then builds one file (plus its tests), runs the tests, commits, and **moves straight on to the next step without waiting**: it stops only when it has a real question or a decision for the user. The user reviews the commits at their own pace.
 - **Proactively explain Python concepts** that appear in the code Claude writes (e.g. `_` vs `__` naming, decorators, generators), briefly.
 - **Explain every command Claude asks the user to run**: what each part does, briefly. Never hand over an unexplained one-liner.
 - When the user edits code themselves, Claude reviews it and points out any possible optimisation.
