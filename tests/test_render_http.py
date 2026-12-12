@@ -1,0 +1,47 @@
+from domainscope.checks.http import HttpResult, Hop
+from domainscope.exceptions import HttpTimeoutError
+from domainscope.helpers.findings import Finding, Severity
+from domainscope.helpers.printer import Printer
+from domainscope.helpers.target import DomainTarget
+from domainscope.render.http import render_http
+
+TARGET = DomainTarget("example.com")
+REDIRECT = Hop("https://example.com/", 301, "Moved Permanently", 12, pinned=True, location="https://www.example.com/")
+FINAL = Hop("https://www.example.com/", 200, "OK", 34,
+            headers=(("server", "nginx"), ("x-request-id", "abc"), ("cf-cache-status", "HIT")))
+
+
+def render(capsys, result, **options) -> list[str]:
+    render_http(result, Printer(), **options)
+    return capsys.readouterr().out.splitlines()
+
+
+def test_chain_and_key_headers(capsys):
+    lines = render(capsys, HttpResult(TARGET, hops=[REDIRECT, FINAL]))
+    assert "[*] #0 :: 301 Moved Permanently  https://example.com/  (12 ms)" in lines
+    assert "[+] #1 :: 200 OK  https://www.example.com/  (34 ms)" in lines
+    assert " server          :: nginx" in lines
+    assert not any("x-request-id" in line for line in lines)
+
+
+def test_verbose_shows_all_headers(capsys):
+    text = "\n".join(render(capsys, HttpResult(TARGET, hops=[FINAL]), verbosity=1))
+    assert "x-request-id" in text
+
+
+def test_pinned_marks_hops_that_left_the_ip(capsys):
+    text = "\n".join(render(capsys, HttpResult(TARGET, pinned_ip="192.0.2.1", hops=[REDIRECT, FINAL])))
+    assert "(12 ms)  [not pinned]" not in text
+    assert "(34 ms)  [not pinned]" in text
+    assert "Pinned IP :: 192.0.2.1" in text
+
+
+def test_error_codes_get_markers(capsys):
+    lines = render(capsys, HttpResult(TARGET, hops=[Hop("https://example.com/", 503, "Service Unavailable", 5)]))
+    assert "[x] #0 :: 503 Service Unavailable  https://example.com/  (5 ms)" in lines
+
+
+def test_failed_first_request_prints_only_findings(capsys):
+    finding = Finding(Severity.WARNING, "HTTP_FAILED", "timed out")
+    text = "\n".join(render(capsys, HttpResult(TARGET, error=HttpTimeoutError("x"), findings=[finding])))
+    assert "HTTP_FAILED" in text and "Redirect Chain" not in text

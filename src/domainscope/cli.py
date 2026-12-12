@@ -5,6 +5,7 @@ from ipaddress import ip_address
 import typer
 
 from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES
+from domainscope.checks.http import HttpCheck
 from domainscope.checks.ptr import PtrCheck
 from domainscope.checks.ssl import SslCheck
 from domainscope.checks.whois import DomainWhoisCheck, IpWhoisCheck
@@ -15,6 +16,7 @@ from domainscope.helpers.log import default_log_path, setup_logging, size_warnin
 from domainscope.helpers.printer import Printer
 from domainscope.helpers.target import Target, IPTarget
 from domainscope.render.dns import render_dns
+from domainscope.render.http import render_http
 from domainscope.render.json import render_json
 from domainscope.render.ptr import render_ptr
 from domainscope.render.ssl import render_ssl
@@ -55,6 +57,7 @@ def main(
 VERBOSE = typer.Option(0, "--verbose", "-v", count=True, help="More detail (-v and up).")
 NO_FINDINGS = typer.Option(False, "--no-findings", help="Hide the findings section.")
 JSON = typer.Option(False, "--json", help="Machine-readable output (always includes findings).")
+PIN_IP = typer.Option(None, "--ip", help="Connect to this IP, but still send and verify the domain.")
 
 
 def _report(config: Config, result, render, verbose: int, no_findings: bool, as_json: bool) -> None:
@@ -128,17 +131,39 @@ def ssl(
     ctx: typer.Context,
     target: str = typer.Argument(..., help="Domain, URL or IP address."),
     port: int = typer.Option(443, "--port", "-p", min=1, max=65535, help="TCP port (e.g. 465, 993, 995)."),
-    ip: str | None = typer.Option(None, "--ip", help="Connect to this IP, but still send and verify the domain."),
+    ip: str | None = PIN_IP,
     verbose: int = VERBOSE,
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
 ):
     """Check a server's TLS certificate: trust, expiry, names and chain."""
     try:
-        pinned = ip_address(ip) if ip else None
-        check = SslCheck(target, port=port, ip=pinned, warn_days=ctx.obj.ssl_expiry_warn_days)
-    except ValueError as e:  # ip_address() on a bad --ip
-        raise typer.BadParameter(str(e), param_hint="--ip")
+        check = SslCheck(target, port=port, ip=_pin_ip(ip), warn_days=ctx.obj.ssl_expiry_warn_days)
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
     _report(ctx.obj, check.run(), render_ssl, verbose, no_findings, as_json)
+
+
+@app.command()
+def http(
+    ctx: typer.Context,
+    target: str = typer.Argument(..., help="Domain, URL or IP address."),
+    ip: str | None = PIN_IP,
+    verbose: int = VERBOSE,
+    no_findings: bool = NO_FINDINGS,
+    as_json: bool = JSON,
+):
+    """Fetch https://<target>/ and show every redirect, its timing and the final headers."""
+    try:
+        check = HttpCheck(target, ip=_pin_ip(ip))
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    _report(ctx.obj, check.run(), render_http, verbose, no_findings, as_json)
+
+
+def _pin_ip(value: str | None):
+    """--ip as an IP address object; anything else is a usage error (exit 2)."""
+    try:
+        return ip_address(value) if value else None
+    except ValueError as e:
+        raise typer.BadParameter(str(e), param_hint="--ip")

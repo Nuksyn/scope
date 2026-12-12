@@ -2,6 +2,7 @@ import json
 from unittest.mock import patch
 
 import dns.resolver
+import httpx
 import pytest
 from typer.testing import CliRunner
 
@@ -142,4 +143,20 @@ def test_ssl_expiring_uses_config_threshold(mock_connect, config_file):
 @pytest.mark.parametrize("args", [["ssl", "example.com", "--ip", "nope"], ["ssl", "example.com", "-p", "0"],
                                   ["ssl", "1.1.1.0/24"]])
 def test_ssl_bad_input_exits_2(args):
+    assert runner.invoke(app, args).exit_code == 2
+
+
+@patch("domainscope.checks.http.make_client")
+def test_http_command(mock_client):
+    mock_client.return_value = make_client(httpx.MockTransport(lambda request: httpx.Response(503)))
+    result = runner.invoke(app, ["http", "example.com", "--json"])
+
+    assert result.exit_code == 1
+    data = json.loads(result.output)
+    assert data["hops"][0]["status"] == 503
+    assert data["findings"][0]["code"] == "HTTP_SERVER_ERROR"
+
+
+@pytest.mark.parametrize("args", [["http", "example.com", "--ip", "nope"], ["http", "1.1.1.0/24"]])
+def test_http_bad_input_exits_2(args):
     assert runner.invoke(app, args).exit_code == 2
