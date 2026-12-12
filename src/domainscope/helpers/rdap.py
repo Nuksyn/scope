@@ -1,14 +1,12 @@
 from ipaddress import ip_network, IPv4Address, IPv6Address
-import logging
 
 import httpx
 
 from domainscope.exceptions import WhoisError, WhoisNotFoundError, WhoisTimeoutError, RdapUnsupportedError
+from domainscope.helpers.log import logged
 
 # IANA's official lists of which RDAP server answers for which TLD / IP range.
 BOOTSTRAP_URL = "https://data.iana.org/rdap/{kind}.json"
-
-logger = logging.getLogger(__name__)
 
 
 class RdapClient:
@@ -59,15 +57,10 @@ class RdapClient:
         except WhoisNotFoundError:
             raise  # an answer, not a failure: don't log it
         except httpx.TimeoutException as e:
-            raise _logged(WhoisTimeoutError(f"timed out: {url}"), e) from e
+            raise logged(WhoisTimeoutError(f"timed out: {url}"), e) from e
         except (httpx.HTTPError, ValueError) as e:  # ValueError: the body wasn't JSON
-            raise _logged(WhoisError(f"RDAP request failed: {url}: {e}"), e) from e
+            raise logged(WhoisError(f"RDAP request failed: {url}: {e}"), e) from e
 
-
-def _logged(error: WhoisError, cause: Exception) -> WhoisError:
-    """Log an error with the original traceback, then hand it back to be raised."""
-    logger.error("%s", error, exc_info=cause)
-    return error
 
 def _pick_url(urls: list[str]) -> str:
     """Prefer the https URL; make sure it ends in / so paths can be appended."""

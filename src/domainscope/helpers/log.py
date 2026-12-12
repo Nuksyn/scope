@@ -28,3 +28,10 @@ def size_warning(path: Path) -> str | None:
     if size_mb < WARN_SIZE_MB:
         return None
     return f"[!] Error log is {size_mb} MB: {path}"
+
+
+def logged(error: Exception, cause: Exception) -> Exception:
+    """Log a translated error with the original traceback, then hand it back to be raised:
+    raise logged(OurError("..."), e) from e"""
+    logging.getLogger(LOGGER_NAME).error("%s", error, exc_info=cause)
+    return error
