@@ -68,11 +68,14 @@ if [ "$RC_FILE" = "$HOME/.bashrc" ]; then
     fi
 fi
 
-# 4. Tab completion, written by Typer (it appends to the same startup file, once). Typer detects
-# the shell from the process that starts `scope`, so it's started from your shell, not this script.
+# 4. Tab completion, written by Typer (it appends to the same startup file, once). The shell is named
+# explicitly: Typer's own guess (from the running processes) fails on some Macs. The variable is
+# Typer's switch for "take the shell as an argument". shortcut: it's Typer's test switch, recheck on Typer upgrades.
 if [ -n "$RC_FILE" ]; then
-    say "Installing tab completion for $(basename "$SHELL")"
-    "$SHELL" -c '"$0" --install-completion; :' "$TOOL_BIN/scope"  # `; :` keeps the shell as the parent
+    SHELL_NAME="$(basename "$SHELL")"
+    say "Installing tab completion for $SHELL_NAME"
+    _TYPER_COMPLETE_TEST_DISABLE_SHELL_DETECTION=1 "$TOOL_BIN/scope" --install-completion "$SHELL_NAME" \
+        || say "Tab completion failed (scope itself works); retry later: scope --install-completion"
 fi
 
 # 5. Man page: it ships inside the package, so ask the installed tool's own Python where it is.

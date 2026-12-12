@@ -1,7 +1,6 @@
 """install.sh in a throwaway home folder, with a fake `uv` (no network, nothing really installed)."""
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
@@ -36,10 +35,7 @@ def run_installer(home: Path, tmp_path: Path, shell: str) -> subprocess.Complete
     tools.mkdir(exist_ok=True)
     (tools / "uv").write_text(FAKE_UV)
     (tools / "uv").chmod(0o755)
-    # Typer names the shell after the process, so a shell missing here (zsh on Linux) is bash under that name.
-    shell_path = shutil.which(shell) or str(tools / shell)
-    if not Path(shell_path).exists():
-        os.symlink(shutil.which("bash"), shell_path)
+    shell_path = f"/bin/{shell}"  # only its name matters: the installer picks the startup file and completion by it
     env = {"HOME": str(home), "SHELL": shell_path, "REAL_SCOPE": str(REAL_SCOPE), "REAL_PYTHON": sys.executable,
            "PATH": f"{tools}:/usr/bin:/bin"}
     return subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True)
