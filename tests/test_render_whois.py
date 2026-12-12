@@ -81,3 +81,15 @@ def test_ip_whois_failure_still_shows_ptr(capsys):
     result = IpWhoisResult(IP, error=WhoisTimeoutError("x"), findings=[finding])
     lines = render(capsys, render_ip_whois, result)
     assert "[-] PTR :: none" in lines
+
+
+def test_raw_whois_keeps_sentences_and_urls_whole(capsys):
+    raw = ("Domain Name: example.ch\n"
+           "By submitting a query you agree to the following terms: no bulk queries\n"
+           "https://www.nic.ch/terms\n")
+    result = DomainWhoisResult(DOMAIN, domain="example.ch", source="whois.nic.ch", raw=raw)
+    lines = render(capsys, render_domain_whois, result)
+    assert " Domain Name :: example.ch" in lines
+    assert any(line.endswith(":: https://www.nic.ch/terms") for line in lines)
+    assert not any(line.startswith(" https ") for line in lines)
+    assert not any(line.startswith(" By submitting") for line in lines)  # the sentence isn't a label

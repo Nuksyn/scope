@@ -104,7 +104,9 @@ def test_lookup_failure_becomes_error_and_finding():
 
 @pytest.mark.parametrize("name, expected", [
     ("example.com", ["example.com"]),
-    ("a.b.example.co.uk", ["a.b.example.co.uk", "b.example.co.uk", "example.co.uk", "co.uk"]),
+    ("a.b.example.co.uk", ["a.b.example.co.uk", "b.example.co.uk", "example.co.uk"]),  # never "co.uk"
+    ("example.co.uk", ["example.co.uk"]),
+    ("www.example.uk", ["www.example.uk", "example.uk"]),
 ])
 def test_candidates(name, expected):
     assert _candidates(name) == expected
@@ -136,3 +138,16 @@ def test_ip_whois_failure(mock_resolver):
 def test_wrong_target_kind(check, wrong_input, error):
     with pytest.raises(error):
         check(wrong_input)
+
+
+def test_org_rejecting_a_subdomain_falls_back_to_parent():
+    org = "https://rdap.example-registry.test/v1/domain/"
+    result = DomainWhoisCheck("www.example.org", http=http({f"{org}www.example.org": 400,
+                                                             f"{org}example.org": EXAMPLE_COM})).run()
+    assert (result.domain, result.registered) == ("example.org", True)
+
+
+def test_rejected_registered_name_is_a_failure_not_available():
+    org = "https://rdap.example-registry.test/v1/domain/"
+    result = DomainWhoisCheck("example.org", http=http({f"{org}example.org": 400})).run()
+    assert codes(result) == ["WHOIS_LOOKUP_FAILED"] and result.registered is None

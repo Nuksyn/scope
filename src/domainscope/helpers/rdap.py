@@ -2,7 +2,9 @@ from ipaddress import ip_network, IPv4Address, IPv6Address
 
 import httpx
 
-from domainscope.exceptions import WhoisError, WhoisNotFoundError, WhoisTimeoutError, RdapUnsupportedError
+from domainscope.exceptions import (
+    WhoisError, WhoisNotFoundError, WhoisRejectedError, WhoisTimeoutError, RdapUnsupportedError,
+)
 from domainscope.helpers.log import logged
 
 # IANA's official lists of which RDAP server answers for which TLD / IP range.
@@ -52,10 +54,12 @@ class RdapClient:
             response = self._http.get(url, follow_redirects=True)  # registries may redirect to the registrar
             if response.status_code == 404:
                 raise WhoisNotFoundError(f"not found: {url}")
+            if response.status_code == 400:
+                raise WhoisRejectedError(f"the registry refused the name: {url}")
             response.raise_for_status()
             return str(response.url), response.json()
-        except WhoisNotFoundError:
-            raise  # an answer, not a failure: don't log it
+        except (WhoisNotFoundError, WhoisRejectedError):
+            raise  # answers, not failures: don't log them
         except httpx.TimeoutException as e:
             raise logged(WhoisTimeoutError(f"timed out: {url}"), e) from e
         except (httpx.HTTPError, ValueError) as e:  # ValueError: the body wasn't JSON

@@ -3,7 +3,7 @@ import httpx
 
 BOOTSTRAP = {
     "https://data.iana.org/rdap/dns.json": {"services": [
-        [["com", "net"], ["http://rdap.example-registry.test/v1", "https://rdap.example-registry.test/v1"]],
+        [["com", "net", "org"], ["http://rdap.example-registry.test/v1", "https://rdap.example-registry.test/v1"]],
     ]},
     "https://data.iana.org/rdap/ipv4.json": {"services": [
         [["192.0.0.0/8"], ["https://rdap.big-rir.test/"]],
@@ -51,11 +51,13 @@ RECORDS = {
 
 
 def transport(records: dict | None = None) -> httpx.MockTransport:
-    """An httpx transport answering from BOOTSTRAP + records; anything else is a 404."""
+    """An httpx transport answering from BOOTSTRAP + records (a number = that HTTP status); anything else is a 404."""
     known = {**BOOTSTRAP, **(RECORDS if records is None else records)}
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = known.get(str(request.url))
+        if isinstance(body, int):
+            return httpx.Response(body)
         return httpx.Response(200, json=body) if body is not None else httpx.Response(404)
 
     return httpx.MockTransport(handler)

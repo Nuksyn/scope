@@ -46,6 +46,10 @@ class WhoisNotFoundError(WhoisError):
     """The registry has no record of this name (for a domain: not registered)."""
 
 
+class WhoisRejectedError(WhoisError):
+    """The RDAP server refused the name (400), e.g. .org for a name below a registered domain."""
+
+
 class WhoisTimeoutError(WhoisError):
     """The RDAP or WHOIS server didn't answer in time."""
 

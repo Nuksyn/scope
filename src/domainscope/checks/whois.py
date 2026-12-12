@@ -5,7 +5,7 @@ import httpx
 
 from domainscope.checks.ptr import PtrCheck
 from domainscope.exceptions import (
-    InvalidDomainError, InvalidIpError, WhoisError, WhoisNotFoundError, RdapUnsupportedError,
+    InvalidDomainError, InvalidIpError, WhoisError, WhoisNotFoundError, WhoisRejectedError, RdapUnsupportedError,
 )
 from domainscope.helpers.config import Config
 from domainscope.helpers.findings import Finding, Severity
@@ -95,6 +95,10 @@ class DomainWhoisCheck:
                 url, record = rdap.domain(name)
             except WhoisNotFoundError:
                 continue  # e.g. www.example.com isn't registered itself; try example.com
+            except WhoisRejectedError:
+                if name == candidates[-1]:
+                    raise
+                continue  # .org answers 400 (not 404) for www.example.org; try example.org
             result.domain, result.source, result.registered = name, url, True
             self._fill(result, record)
             return
@@ -166,10 +170,19 @@ class IpWhoisCheck:
         return result
 
 
+# Second-level labels that ccTLDs sell names under (example.co.uk): never look up "co.uk" itself.
+# shortcut: a short list, not the public suffix list; switch to the PSL if a wrong registry suffix shows up.
+CCTLD_SECOND_LEVELS = {"co", "com", "net", "org", "gov", "edu", "ac", "ne", "or", "go"}
+
+
 def _candidates(name: str) -> list[str]:
-    """www.shop.example.com -> [www.shop.example.com, shop.example.com, example.com] (never below 2 labels)."""
+    """www.shop.example.com -> [www.shop.example.com, shop.example.com, example.com]
+    (never below 2 labels; 3 under a ccTLD second level such as .co.uk)."""
     labels = name.split(".")
-    return [".".join(labels[i:]) for i in range(max(len(labels) - 1, 1))]
+    shortest = 2
+    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in CCTLD_SECOND_LEVELS:
+        shortest = 3
+    return [".".join(labels[i:]) for i in range(max(len(labels) - shortest + 1, 1))]
 
 
 def _date(value: str | None) -> datetime | None:

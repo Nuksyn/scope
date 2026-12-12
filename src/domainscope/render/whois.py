@@ -3,6 +3,8 @@ from domainscope.helpers.printer import Printer, Status
 from domainscope.render.findings import render_findings
 from domainscope.render.format import optional, day, days_left
 
+MAX_KEY_LENGTH = 30  # longer text before ':' isn't a field name
+
 
 def render_domain_whois(result: DomainWhoisResult, printer: Printer,
                         verbosity: int = 0, show_findings: bool = True) -> None:
@@ -63,7 +65,8 @@ def _render_raw(result: DomainWhoisResult, printer: Printer) -> None:
             if not line or line.startswith(("%", "#")):
                 continue
             key, colon, value = line.partition(":")
-            if colon and value.strip():
+            # a long "key" is a sentence (disclaimers), "//" after it is a URL: show those lines whole
+            if colon and value.strip() and len(key) <= MAX_KEY_LENGTH and not value.startswith("//"):
                 printer.line(key.strip(), value.strip())
             else:
                 printer.line("", line)
