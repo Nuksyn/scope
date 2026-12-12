@@ -369,18 +369,18 @@ def test_update_offline(_latest):
     assert runner.invoke(app, ["update"]).exit_code == 1
 
 
-@pytest.mark.parametrize("args, use_mx, ports", [
+@pytest.mark.parametrize("args, mail_server, ports", [
     (["port", "example.com", "--ports", "22,8000-8001"], False, (22, 8000, 8001)),
     (["port", "example.com", "25", "-p", "80"], False, (25, 80)),
     (["port", "example.com", "--preset", "mail"], True, PRESETS["mail"]),
     (["port", "example.com", "--preset", "mail", "--preset", "web"], False, PRESETS["mail"] + PRESETS["web"]),
 ])
-def test_port_lists_and_mail_server(args, use_mx, ports):
+def test_port_lists_and_mail_server(args, mail_server, ports):
     with patch("domainscope.cli.PortCheck") as check:
         check.return_value.run.return_value = PortResult(Target.parse("example.com"))
         runner.invoke(app, args)
     assert check.call_args.args[1] == ports
-    assert check.call_args.kwargs["use_mx"] is use_mx
+    assert check.call_args.kwargs["mail_server"] is mail_server
 
 
 def test_port_bad_list_exits_2():

@@ -28,8 +28,8 @@ def render_port(result: PortResult, printer: Printer,
         return
 
     with printer.section("Ports"):
-        if result.host and result.host != result.target.host:
-            printer.line("Mail server", result.host)  # use_mx: the MX host, not the domain, was tested
+        if result.host_source:
+            printer.line("Mail server", f"{result.host}  (from {result.host_source})")
         printer.line("IP", result.ip)
         for port in result.ports:
             printer.line(_label(port.port), _value(port, verbosity), status=STATE_STATUS[port.state])

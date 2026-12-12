@@ -66,7 +66,8 @@ class PortStatus:
 class PortResult:
     """TCP reachability of several ports, all tested on the same IP."""
     target: Target
-    host: str | None = None     # the name actually tested: the target, or its mail server (use_mx)
+    host: str | None = None     # the name actually tested: the target, or its mail server (mail_server)
+    host_source: str | None = None  # mail_server: how that server was found
     ip: str | None = None
     ports: tuple[PortStatus, ...] = ()
     findings: list[Finding] = field(default_factory=list)
@@ -76,16 +77,19 @@ class PortResult:
 class PortCheck:
     """Tries a TCP connection to each port (in parallel) and reads a banner from open ones."""
 
-    def __init__(self, target: Target | str, ports: tuple[int, ...], use_mx: bool = False):
-        """use_mx: test the domain's mail server (its preferred MX host) instead of the domain itself."""
+    def __init__(self, target: Target | str, ports: tuple[int, ...], mail_server: bool = False):
+        """mail_server: test the server mail apps use (see _mail_host) instead of the domain itself."""
         self.target = Target.parse(target) if isinstance(target, str) else target
         self.ports = tuple(dict.fromkeys(ports))  # drop repeats, keep the given order
-        self._use_mx = use_mx and isinstance(self.target, DomainTarget)  # an IP has no MX
+        self._mail_server = mail_server and isinstance(self.target, DomainTarget)  # an IP is the server already
 
     def run(self) -> PortResult:
         result = PortResult(self.target)
         try:
-            result.host = self._mail_host() if self._use_mx else self.target.host
+            if self._mail_server:
+                result.host, result.host_source = self._mail_host()
+            else:
+                result.host = self.target.host
             result.ip = self._resolve(result.host)
         except PortError as e:
             result.error = e
@@ -97,17 +101,26 @@ class PortCheck:
             result.ports = tuple(pool.map(lambda port: _probe(result.ip, port), self.ports))
         return result
 
-    def _mail_host(self) -> str:
-        """The MX host with the lowest preference number (the one mail goes to first); with no MX
-        records, mail goes to the domain itself (that's the rule mail servers follow)."""
+    def _mail_host(self) -> tuple[str, str]:
+        """The server mail apps use (POP/IMAP/sending), and how it was found. Not the MX: that's often
+        only an incoming filter. In order: an SRV record (RFC 6186, the standard way to publish it),
+        mail.<domain> if it exists (the usual convention), else the domain itself."""
+        resolver, name = DnsResolver(), self.target.name
         try:
-            records = DnsResolver().lookup(self.target.name, dns.rdatatype.MX, missing_ok=True)
+            for service in ("_imaps._tcp", "_submission._tcp"):
+                records = resolver.lookup(f"{service}.{name}", dns.rdatatype.SRV, missing_ok=True)
+                # SRV value: "priority weight port target."; a target of "." means "not offered here"
+                targets = sorted((int(v.split()[0]), v.split()[3]) for v in records.values) if records else []
+                usable = [host for _, host in targets if host != "."]
+                if usable:
+                    return usable[0].rstrip("."), f"SRV {service}"
+            mail = f"mail.{name}"
+            for rdtype in (dns.rdatatype.A, dns.rdatatype.AAAA):
+                if resolver.lookup(mail, rdtype, missing_ok=True):
+                    return mail, "mail.<domain>"
         except DnsError as e:  # already logged by the resolver
-            raise PortLookupError(f"{self.target.host}: MX lookup failed: {e}") from e
-        if records is None or not records.values:
-            return self.target.host
-        preference, host = min((int(value.split()[0]), value.split()[1]) for value in records.values)
-        return host.rstrip(".")
+            raise PortLookupError(f"{self.target.host}: mail server lookup failed: {e}") from e
+        return self.target.host, "no SRV or mail.<domain>: the domain itself"
 
     def _resolve(self, host: str) -> str:
         """One address, so every port is tested on the same IP: IPv4 when the host has one

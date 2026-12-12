@@ -1,6 +1,7 @@
 import socket
 from unittest.mock import MagicMock, patch
 
+import dns.rdatatype
 import pytest
 
 from domainscope.checks.port import PortCheck, PortState, PRESETS, parse_ports
@@ -142,21 +143,35 @@ def test_parse_ports_rejects(text):
         parse_ports(text)
 
 
-@pytest.mark.parametrize("mx_values, expected_host", [
-    (("20 backup.example.net.", "10 mx1.example.net."), "mx1.example.net"),  # lowest preference wins
-    (None, "example.com"),                                                   # no MX: the domain itself
+def fake_mail_dns(records: dict):
+    """DnsResolver().lookup(name, rdtype) answers from {(name, type text): values}; anything else: None."""
+    def lookup(name, rdtype, missing_ok=False):
+        values = records.get((str(name), dns.rdatatype.to_text(rdtype)))
+        return MagicMock(values=values) if values else None
+    return lookup
+
+
+@pytest.mark.parametrize("records, expected", [
+    ({("_imaps._tcp.example.com", "SRV"): ("10 0 993 imap.example.net.", "0 0 993 imap0.example.net.")},
+     ("imap0.example.net", "SRV _imaps._tcp")),                       # lowest priority wins
+    ({("_imaps._tcp.example.com", "SRV"): ("0 0 0 .",),                # "." = not offered: skip it
+      ("_submission._tcp.example.com", "SRV"): ("0 1 587 smtp.example.net.",)},
+     ("smtp.example.net", "SRV _submission._tcp")),
+    ({("mail.example.com", "A"): ("192.0.2.25",)}, ("mail.example.com", "mail.<domain>")),
+    ({}, ("example.com", "no SRV or mail.<domain>: the domain itself")),
 ])
 @patch("socket.getaddrinfo", return_value=ADDRESSES)
 @patch("socket.create_connection", side_effect=ConnectionRefusedError())
 @patch("domainscope.checks.port.DnsResolver")
-def test_use_mx_tests_the_mail_server(resolver, mock_connect, mock_getaddrinfo, mx_values, expected_host):
-    resolver.return_value.lookup.return_value = MagicMock(values=mx_values) if mx_values else None
-    result = PortCheck("example.com", (25,), use_mx=True).run()
-    assert result.host == expected_host
-    mock_getaddrinfo.assert_called_once_with(expected_host, None, type=socket.SOCK_STREAM)
+def test_mail_server_is_found(resolver, mock_connect, mock_getaddrinfo, records, expected):
+    resolver.return_value.lookup.side_effect = fake_mail_dns(records)
+    result = PortCheck("example.com", (993,), mail_server=True).run()
+    assert (result.host, result.host_source) == expected
+    mock_getaddrinfo.assert_called_once_with(expected[0], None, type=socket.SOCK_STREAM)
 
 
 @patch("socket.getaddrinfo", return_value=ADDRESSES)
 @patch("socket.create_connection", side_effect=ConnectionRefusedError())
-def test_use_mx_ignored_for_an_ip(mock_connect, mock_getaddrinfo):
-    assert PortCheck("192.0.2.10", (25,), use_mx=True).run().host == "192.0.2.10"
+def test_mail_server_ignored_for_an_ip(mock_connect, mock_getaddrinfo):
+    result = PortCheck("192.0.2.10", (25,), mail_server=True).run()
+    assert (result.host, result.host_source) == ("192.0.2.10", None)

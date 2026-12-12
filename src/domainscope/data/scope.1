@@ -234,10 +234,14 @@ every port above, once
 .RE
 .IP
 .B \-\-preset mail
-on its own (no other ports or presets) tests the domain's mail server: the MX host with the lowest
-preference, shown as
-.BR "Mail server" .
-With no MX records, the domain itself.
+on its own (no other ports or presets) tests the server mail apps use (POP, IMAP, sending), not the
+MX, which is often only an incoming spam filter. It's found, in order, from an SRV record
+.RB ( _imaps._tcp ", " _submission._tcp ),
+from
+.BI mail. domain
+if it exists, or else the domain itself, and shown as
+.B Mail server
+with where it came from.
 .SS email \fIdomain\fR
 Mail setup: MX, SPF (including the 10\-lookup limit across includes), DMARC, DKIM at a list
 of known selectors, and the MX servers' IPv4 addresses on six DNS blocklists.
@@ -439,7 +443,7 @@ Panel and mail ports.
 A list of ports, with a range.
 .TP
 .B scope port example.com \-\-preset mail
-Mail ports on the domain's mail server (its MX), not on the website's server.
+Mail ports on the server mail apps use (SRV, else mail.example.com), not on the website's server or the MX.
 .TP
 .B scope connect mail.example.com 25
 Talk SMTP by hand: type EHLO test, MAIL FROM:<a@example.com>, QUIT.

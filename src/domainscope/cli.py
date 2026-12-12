@@ -239,7 +239,7 @@ def port(
                                          help="Ports as a list with ranges, e.g. 22,80,443,8000-8010."),
     presets: list[str] | None = typer.Option(
         None, "--preset", help=f"Port group (repeatable): {', '.join(PRESETS)}. Default: web, if no ports are given. "
-                               "--preset mail alone tests the domain's mail server (MX)."),
+                               "--preset mail alone tests the domain's mail server (SRV, else mail.<domain>), not the MX."),
     verbose: int = VERBOSE,
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
@@ -250,7 +250,7 @@ def port(
     except ValueError as e:
         raise typer.BadParameter(str(e), param_hint="--ports")
     explicit = (*(ports or []), *listed)
-    use_mx = presets == ["mail"] and not explicit  # mail ports belong to the mail server, not the website
+    mail_server = presets == ["mail"] and not explicit  # mail ports belong to the mail server, not the website
     if not explicit and not presets:
         presets = ["web"]
     unknown = [name for name in presets or [] if name not in PRESETS]
@@ -259,7 +259,7 @@ def port(
                                  param_hint="--preset")
     all_ports = (*explicit, *(number for name in presets or [] for number in PRESETS[name]))
     try:
-        check = PortCheck(target, all_ports, use_mx=use_mx)
+        check = PortCheck(target, all_ports, mail_server=mail_server)
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
     _report(ctx.obj, check.run(), render_port, verbose, no_findings, as_json)

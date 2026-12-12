@@ -57,6 +57,7 @@ def test_failed_lookup_prints_only_findings(capsys):
 
 
 def test_mail_server_shown_when_it_was_tested(capsys):
-    result = PortResult(TARGET, host="mx1.example.net", ip="192.0.2.25", ports=(PortStatus(25, PortState.OPEN),))
+    result = PortResult(TARGET, host="mail.example.com", host_source="mail.<domain>", ip="192.0.2.25",
+                        ports=(PortStatus(25, PortState.OPEN),))
     lines = render(capsys, result)
-    assert lines[1].split() == ["Mail", "server", "::", "mx1.example.net"]
+    assert lines[1].split() == ["Mail", "server", "::", "mail.example.com", "(from", "mail.<domain>)"]
