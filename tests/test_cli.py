@@ -1,4 +1,5 @@
 import json
+import os
 from unittest.mock import patch
 
 import dns.resolver
@@ -320,3 +321,48 @@ def test_resolver_setting_and_flag_override(mock_resolver, config_file):
 ])
 def test_bad_resolver_use_exits_2(args):
     assert runner.invoke(app, args).exit_code == 2
+
+
+@patch("domainscope.cli.UpdateChecker.newer", return_value="v9.0.0")
+@patch("dns.resolver.Resolver")
+def test_startup_notice_once_a_day_on_stderr(mock_resolver, _newer):
+    mock_resolver.return_value.resolve.side_effect = fake_resolve
+    first = runner.invoke(app, ["dns", "example.com", "-t", "A", "--json"])
+    assert "[!] Domain Scope v9.0.0 is available: run scope update" in first.stderr
+    json.loads(first.stdout)  # the notice never mixes into --json output
+    assert "available" not in runner.invoke(app, ["dns", "example.com", "-t", "A"]).stderr  # same day
+
+
+@patch("domainscope.cli.UpdateChecker.newer", return_value="v9.0.0")
+@patch("dns.resolver.Resolver")
+def test_check_updates_setting_turns_the_notice_off(mock_resolver, _newer, config_file):
+    mock_resolver.return_value.resolve.side_effect = fake_resolve
+    config_file.write_text("check_updates = false\n")
+    assert "available" not in runner.invoke(app, ["dns", "example.com", "-t", "A"]).stderr
+
+
+@patch("domainscope.cli.UpdateChecker.latest", return_value="v0.0.1")
+def test_update_when_up_to_date(_latest):
+    result = runner.invoke(app, ["update"])
+    assert result.exit_code == 0 and "[+] Up to date" in result.stdout
+
+
+@patch("domainscope.cli.os.execv")
+@patch("domainscope.cli.UpdateChecker.install_command", return_value=["/bin/uv", "tool", "install", "x"])
+@patch("domainscope.cli.UpdateChecker.latest", return_value="v9.0.0")
+def test_update_hands_over_to_uv(_latest, _command, execv):
+    runner.invoke(app, ["update"])
+    if os.name != "nt":
+        execv.assert_called_once_with("/bin/uv", ["/bin/uv", "tool", "install", "x"])
+
+
+@patch("domainscope.cli.UpdateChecker.install_command", return_value=None)
+@patch("domainscope.cli.UpdateChecker.latest", return_value="v9.0.0")
+def test_update_refuses_a_copy_not_installed_by_uv(_latest, _command):
+    result = runner.invoke(app, ["update"])
+    assert result.exit_code == 1 and "wasn't installed with install.sh" in result.stderr
+
+
+@patch("domainscope.cli.UpdateChecker.latest", return_value=None)
+def test_update_offline(_latest):
+    assert runner.invoke(app, ["update"]).exit_code == 1

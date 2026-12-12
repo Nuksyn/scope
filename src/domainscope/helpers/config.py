@@ -21,6 +21,7 @@ class Config:
     ssl_expiry_warn_days: int = 14     # ssl warns when the certificate expires sooner than this
     user_agent: str = ""               # HTTP User-Agent; empty = DomainScope/<version>
     resolver: str = ""                 # dns/ptr/email resolver: an IP or google/cloudflare/quad9/opendns; empty = own
+    check_updates: bool = True         # once a day, say when a newer release is out (`scope update` installs it)
 
     @classmethod
     def load(cls, path: Path) -> "Config":

@@ -257,6 +257,18 @@ Edit the settings under
 in an arrow\-key menu, then save them to
 .IR config.toml .
 Saving rewrites the whole file, so comments in it are lost.
+.SS update (no arguments)
+Install the newest release from GitHub (tags named v\fIX.Y.Z\fR) with uv, for copies installed with
+.IR install.sh .
+Once a day, the first command also checks for a newer release and prints one
+.B [!]
+line on stderr when there is one (never inside
+.B \-\-json
+output); the
+.B check_updates
+setting turns that off. Nothing is ever installed without running
+.BR "scope update" .
+On Windows it prints the uv command to run instead, since a running program can't replace itself.
 .SH EXIT STATUS
 .TP
 .B 0
@@ -286,6 +298,9 @@ warn when a certificate expires within this many days (default 14)
 .TP
 .B user_agent
 HTTP User-Agent for http and whois, e.g. a browser's, for sites that block unknown clients (default DomainScope/\fIversion\fR)
+.TP
+.B check_updates
+once a day, say when a newer release is out (default true)
 .TP
 .B resolver
 resolver for dns, ptr and email: an IP or google, cloudflare, quad9, opendns (default empty: the machine's own)
@@ -405,6 +420,9 @@ The exit code: 0 fine, 1 problems found, 2 bad input.
 .TP
 .B scope config
 Change settings in an arrow\-key menu.
+.TP
+.B scope update
+Install the newest release, if there is one.
 .SH NOTES
 No caching: every run queries the network fresh. No root or admin rights are needed.
 .SH SEE ALSO

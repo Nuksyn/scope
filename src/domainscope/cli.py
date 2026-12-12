@@ -1,6 +1,7 @@
 
 from importlib.metadata import version
 from ipaddress import ip_address
+import os
 
 import typer
 
@@ -20,6 +21,7 @@ from domainscope.helpers.http import set_user_agent
 from domainscope.helpers.log import default_log_path, setup_logging, size_warning
 from domainscope.helpers.printer import Printer
 from domainscope.helpers.resolver import nameserver_for
+from domainscope.helpers.update import UpdateChecker, default_stamp_path
 from domainscope.helpers.wizard import ConfigWizard
 from domainscope.helpers.target import Target, IPTarget
 from domainscope.render.deepscan import render_deepscan
@@ -61,6 +63,10 @@ def main(
         typer.echo(f"[x] Config error: {e}", err=True)
         raise typer.Exit(2)
     set_user_agent(ctx.obj.user_agent)
+    if ctx.obj.check_updates and ctx.invoked_subcommand != "update" and UpdateChecker.due(default_stamp_path()):
+        newer = UpdateChecker().newer()
+        if newer:
+            typer.echo(f"[!] Domain Scope {newer} is available: run scope update", err=True)  # stderr: --json stays clean
 
 
 
@@ -306,3 +312,26 @@ def config(ctx: typer.Context):
         return
     edited.save(path)
     typer.echo(f"[+] Saved :: {path}")
+
+
+@app.command()
+def update():
+    """Install the newest Domain Scope release (for installs made with install.sh)."""
+    checker = UpdateChecker()
+    tag = checker.latest()
+    if tag is None:
+        typer.echo("[x] Couldn't find a release on GitHub (offline, or no release yet).", err=True)
+        raise typer.Exit(1)
+    if checker.newer() is None:
+        typer.echo(f"[+] Up to date :: {version('domainscope')} (newest release: {tag})")
+        return
+    command = checker.install_command(tag)
+    if command is None:
+        typer.echo("[x] This copy wasn't installed with install.sh / uv: update it the way you installed it.", err=True)
+        raise typer.Exit(1)
+    if os.name == "nt":  # Windows can't replace the scope.exe that is running this command
+        typer.echo("[*] Close this window's scope and run:\n    " + " ".join(f'"{part}"' for part in command))
+        return
+    typer.echo(f"[*] Installing {tag} ...")
+    os.execv(command[0], command)  # becomes uv (this process ends), so nothing of the old version is running
+
