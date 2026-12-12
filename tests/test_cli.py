@@ -11,6 +11,7 @@ from domainscope.cli import app
 from domainscope.helpers.http import make_client
 from tests.cert_fakes import make_cert
 from tests.rdap_fakes import transport
+from tests.test_cloaking import cloaking_site
 from tests.test_port import ADDRESSES, fake_socket
 from tests.test_dns import fake_resolve
 
@@ -199,3 +200,12 @@ def test_port_lookup_failure_exits_1(mock_getaddrinfo):
 def test_port_bad_input_exits_2(mock_connect, args):
     assert runner.invoke(app, args).exit_code == 2
     mock_connect.assert_not_called()
+
+
+@patch("domainscope.checks.http.make_client")
+def test_http_cloaking_flag(mock_client):
+    mock_client.return_value = make_client(httpx.MockTransport(cloaking_site))
+    result = runner.invoke(app, ["http", "example.com", "--cloaking"])
+
+    assert result.exit_code == 1
+    assert "HTTP_CLOAKING" in result.output and "Search Engine View" in result.output

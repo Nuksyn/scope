@@ -1,3 +1,4 @@
+from domainscope.checks.cloaking import Difference
 from domainscope.checks.http import HttpResult, Hop
 from domainscope.helpers.printer import Printer, Status
 from domainscope.render.findings import render_findings
@@ -37,6 +38,39 @@ def render_http(result: HttpResult, printer: Printer,
             for image in images:
                 printer.line("Image", image.url if image.ok else f"{image.url}  ({image.problem})",
                              status=Status.from_bool(image.ok))
+
+
+    if result.views:
+        _render_cloaking(result, printer, verbosity)
+
+
+def _render_cloaking(result: HttpResult, printer: Printer, verbosity: int) -> None:
+    """One row per visitor profile: where it ended and what it saw that a browser didn't."""
+    differences = {difference.profile: difference for difference in result.differences}
+    with printer.section("Search Engine View"):
+        for view in result.views:
+            if view.error:
+                printer.line(view.profile, f"failed: {view.error}", status=Status.WARN)
+                continue
+            difference = differences.get(view.profile)
+            text = f"{view.status}  {view.final_url}"
+            if difference and difference.extra_spam_words:
+                text += f"  spam words: {', '.join(difference.extra_spam_words)}"
+            if difference and difference.extra_domains and (verbosity >= 1 or difference.suspicious):
+                text += f"  extra link domains: {', '.join(difference.extra_domains)}"
+            printer.line(view.profile, text, status=_cloaking_status(difference))
+        # the blind spot, always shown so a clean result isn't over-trusted
+        printer.line("Note", "Malware that checks Google's real IP ranges can't be caught from here: "
+                             "no finding doesn't prove the site is clean.")
+
+
+def _cloaking_status(difference: Difference | None) -> Status | None:
+    """No marker for the browser baseline; [x] when a profile's view is suspicious, else [+]."""
+    if difference is None:
+        return None
+    if difference.suspicious:
+        return Status.FAIL
+    return Status.OK
 
 
 def _status(hop: Hop) -> Status:

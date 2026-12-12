@@ -7,6 +7,9 @@ from urllib.parse import urljoin, urlsplit
 from bs4 import BeautifulSoup
 import httpx
 
+from domainscope.checks.cloaking import (
+    PROFILES, BASELINE, MIN_EXTRA_DOMAINS, PageView, Difference, page_view, compare,
+)
 from domainscope.exceptions import HttpError, HttpTimeoutError
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.http import make_client
@@ -52,6 +55,8 @@ class HttpResult:
     hops: list[Hop] = field(default_factory=list)
     mixed_content: tuple[str, ...] = ()  # http:// resources on an https:// page
     images: tuple[Image, ...] = ()
+    views: tuple[PageView, ...] = ()     # --cloaking: what each visitor profile got
+    differences: tuple[Difference, ...] = ()  # --cloaking: how each differs from a normal browser
     findings: list[Finding] = field(default_factory=list)
     error: HttpError | None = None
 
@@ -60,36 +65,20 @@ class HttpCheck:
     """GETs https://<target>/ and follows redirects itself, so every hop is timed and shown."""
 
     def __init__(self, target: Target | str, ip: IPv4Address | IPv6Address | None = None,
-                 http: httpx.Client | None = None):
+                 cloaking: bool = False, http: httpx.Client | None = None):
         self.target = Target.parse(target) if isinstance(target, str) else target
         self._ip = ip  # --ip: requests for the target's own host go here; other hosts use normal DNS
+        self._cloaking = cloaking  # also fetch as Googlebot / Google visitor and compare
         self._http = http
 
     def run(self) -> HttpResult:
         result = HttpResult(self.target, pinned_ip=str(self._ip) if self._ip else None)
         client = self._http or make_client()
-        url = f"https://{self.target.host}/"
-        seen = set()
         try:
-            while True:
-                if url in seen:
-                    result.findings.append(Finding(Severity.CRITICAL, "HTTP_REDIRECT_LOOP",
-                                                   f"Redirect loop: {url} was already visited. Browsers show "
-                                                   "'too many redirects'."))
-                    break
-                if len(result.hops) > MAX_REDIRECTS:
-                    result.findings.append(Finding(Severity.WARNING, "HTTP_TOO_MANY_REDIRECTS",
-                                                   f"Stopped after {MAX_REDIRECTS} redirects."))
-                    break
-                seen.add(url)
-                hop, body = self._fetch(client, url, read_html=True)
-                result.hops.append(hop)
-                if hop.status not in REDIRECT_STATUSES or not hop.location:
-                    break
-                url = urljoin(url, hop.location)  # Location may be relative ("/en/")
+            body = self._follow(client, result.hops, result.findings)
         except HttpError as e:
             result.error = e
-            result.findings.append(Finding(Severity.WARNING, "HTTP_FAILED", f"Request to {url} failed: {e}"))
+            result.findings.append(Finding(Severity.WARNING, "HTTP_FAILED", f"Request failed: {e}"))
             return result
 
         result.findings += self._final_findings(result.hops[-1])
@@ -99,13 +88,64 @@ class HttpCheck:
             result.findings.append(Finding(Severity.INFO, "HTTP_LEFT_PINNED_IP",
                                            f"A redirect left {self.target.host}: later hops used normal DNS, "
                                            f"not {self._ip}."))
+        if self._cloaking:
+            self._check_cloaking(client, result)
         return result
 
-    def _fetch(self, client: httpx.Client, url: str, read_html: bool = False) -> tuple[Hop, str | None]:
+    def _follow(self, client: httpx.Client, hops: list[Hop], findings: list[Finding],
+                headers: dict | None = None) -> str | None:
+        """Request https://<target>/ and follow redirects, appending every hop to `hops`
+        (so the ones before a failure are kept). Returns the final page's HTML, if any."""
+        url = f"https://{self.target.host}/"
+        seen = set()
+        body = None
+        while True:
+            if url in seen:
+                findings.append(Finding(Severity.CRITICAL, "HTTP_REDIRECT_LOOP",
+                                        f"Redirect loop: {url} was already visited. Browsers show "
+                                        "'too many redirects'."))
+                return body
+            if len(hops) > MAX_REDIRECTS:
+                findings.append(Finding(Severity.WARNING, "HTTP_TOO_MANY_REDIRECTS",
+                                        f"Stopped after {MAX_REDIRECTS} redirects."))
+                return body
+            seen.add(url)
+            hop, body = self._fetch(client, url, read_html=True, headers=headers)
+            hops.append(hop)
+            if hop.status not in REDIRECT_STATUSES or not hop.location:
+                return body
+            url = urljoin(url, hop.location)  # Location may be relative ("/en/")
+
+    def _check_cloaking(self, client: httpx.Client, result: HttpResult) -> None:
+        """Fetch the site as each visitor profile and compare with what a normal browser gets."""
+        views = {}
+        for profile, headers in PROFILES.items():
+            hops = []
+            try:
+                body = self._follow(client, hops, [], headers=headers)
+            except HttpError as e:
+                views[profile] = PageView(profile, error=str(e))
+                continue
+            views[profile] = page_view(profile, hops[-1].url, hops[-1].status, body)
+        result.views = tuple(views.values())
+
+        baseline = views[BASELINE]
+        if baseline.error:
+            result.findings.append(Finding(Severity.INFO, "HTTP_CLOAKING_SKIPPED",
+                                           f"Cloaking check skipped: the browser view failed ({baseline.error})."))
+            return
+        result.differences = tuple(compare(baseline, view) for name, view in views.items()
+                                   if name != BASELINE and not view.error)
+        for difference in result.differences:
+            if difference.suspicious:
+                result.findings.append(Finding(Severity.CRITICAL, "HTTP_CLOAKING", _cloaking_message(difference)))
+
+    def _fetch(self, client: httpx.Client, url: str, read_html: bool = False,
+               headers: dict | None = None) -> tuple[Hop, str | None]:
         """One GET, timed to the response headers. With read_html, a 2xx HTML body is read too."""
         parts = urlsplit(url)
         pinned = self._ip is not None and parts.hostname == self.target.host
-        request_url, headers, extensions = url, {}, {}
+        request_url, headers, extensions = url, dict(headers or {}), {}
         if pinned:
             ip = f"[{self._ip}]" if self._ip.version == 6 else str(self._ip)
             port = f":{parts.port}" if parts.port else ""
@@ -123,7 +163,7 @@ class HttpCheck:
         except httpx.TimeoutException as e:
             raise logged(HttpTimeoutError(f"{url} timed out"), e) from e
         except httpx.HTTPError as e:
-            raise logged(HttpError(_describe(e)), e) from e
+            raise logged(HttpError(f"{url}: {_describe(e)}"), e) from e
         hop = Hop(url=url, status=response.status_code, reason=response.reason_phrase, ttfb_ms=ttfb_ms,
                   pinned=pinned, location=response.headers.get("location"),
                   headers=tuple(response.headers.multi_items()))
@@ -214,6 +254,19 @@ def _image_source(img) -> str | None:
     if not src or src.startswith("data:"):
         src = img.get("data-src", "")
     return src if src and not src.startswith("data:") else None
+
+
+def _cloaking_message(difference: Difference) -> str:
+    """Plain-language summary of a suspicious difference; the site may be hacked."""
+    parts = []
+    if difference.final_url:
+        parts.append(f"is redirected to {difference.final_url}")
+    if difference.extra_spam_words:
+        parts.append(f"sees spam words ({', '.join(difference.extra_spam_words)})")
+    if len(difference.extra_domains) >= MIN_EXTRA_DOMAINS:
+        parts.append(f"sees links to {len(difference.extra_domains)} extra domains")
+    return (f"{difference.profile} {' and '.join(parts)}, unlike a normal browser. "
+            "Typical of a hacked site hiding SEO spam from its owner.")
 
 
 def _describe(error: httpx.HTTPError) -> str:

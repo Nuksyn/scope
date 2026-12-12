@@ -1,3 +1,4 @@
+from domainscope.checks.cloaking import PageView, Difference
 from domainscope.checks.http import HttpResult, Hop, Image
 from domainscope.exceptions import HttpTimeoutError
 from domainscope.helpers.findings import Finding, Severity
@@ -57,3 +58,14 @@ def test_page_content_shows_problems_and_all_images_with_verbose(capsys):
     assert not any("ok.png" in line for line in lines)
 
     assert any("[+] Image" in line and "ok.png" in line for line in render(capsys, result, verbosity=1))
+
+
+def test_cloaking_section(capsys):
+    result = HttpResult(TARGET, hops=[FINAL],
+                        views=(PageView("Browser", "https://example.com/", 200),
+                               PageView("Googlebot", "https://example.com/", 200)),
+                        differences=(Difference("Googlebot", extra_spam_words=("casino",)),))
+    lines = render(capsys, result)
+    assert "    Browser   :: 200  https://example.com/" in lines
+    assert "[x] Googlebot :: 200  https://example.com/  spam words: casino" in lines
+    assert any("no finding doesn't prove" in line for line in lines)
