@@ -13,6 +13,7 @@ dependencies = [
     "idna",
     "dnspython",
     "platformdirs",
+    "httpx",
 ]
 
 [project.optional-dependencies]
