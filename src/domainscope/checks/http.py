@@ -96,7 +96,8 @@ class HttpCheck:
                 headers: dict | None = None) -> str | None:
         """Request https://<target>/ and follow redirects, appending every hop to `hops`
         (so the ones before a failure are kept). Returns the final page's HTML, if any."""
-        url = f"https://{self.target.host}/"
+        host = f"[{self.target.host}]" if ":" in self.target.host else self.target.host  # IPv6 needs brackets in a URL
+        url = f"https://{host}/"
         seen = set()
         body = None
         while True:

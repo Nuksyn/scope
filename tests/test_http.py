@@ -169,3 +169,8 @@ def test_non_html_response_is_not_parsed():
     web = fake_web({"https://example.com/": (200, {"Content-Type": "application/json"})})
     result = HttpCheck("example.com", http=web).run()
     assert (result.images, result.mixed_content) == ((), ())
+
+
+def test_ipv6_target_gets_brackets_in_the_url():
+    result = HttpCheck("2001:db8::1", http=fake_web({"https://[2001:db8::1]/": (200, {})})).run()
+    assert [hop.url for hop in result.hops] == ["https://[2001:db8::1]/"]
