@@ -146,6 +146,7 @@ REPL mode, batch/bulk domain input, caching, expiry watch/alerting, diff/history
   - version read with `importlib.metadata`;
   - `requires-python = ">=3.13"`: CI tests 3.13 and every newer stable version, so nothing older is claimed.
 - Develop with an editable install (`pip install -e .`).
+- **`install.sh`** (built; macOS and Linux, never as root): installs uv into `~/.local/bin` if missing (uv's official installer, told not to edit startup files), then `uv tool install --reinstall --force` from GitHub's `archive/<ref>.tar.gz` (no git needed: on macOS git can require the Xcode tools; `SCOPE_REF` picks the branch/tag, default `master`; `SCOPE_SOURCE` overrides). Appends one marked `export PATH="$PATH:$HOME/.local/bin"` line to `~/.zshrc` or `~/.bashrc` (by `$SHELL`), once, never rewriting existing PATH lines; for bash, makes the login file (first of `.bash_profile`/`.bash_login`/`.profile`, else a new `.bash_profile`) load `.bashrc`. Tab completion via Typer's `--install-completion`, started from `$SHELL` so Typer detects the right shell. Re-running it updates. Tested by `tests/test_install_script.py` (fake uv, temp home; skipped on Windows).
 - **Install method, decided at release:** `uv tool install` as the primary path (user-level, can download its own Python), `pipx` compatible, PyInstaller binaries as a fallback if uv is blocked. Requires one test on a real locked-down machine. Later, a CI matrix (Windows/macOS/Linux) tests installation automatically.
 
 ## Git / repository workflow
