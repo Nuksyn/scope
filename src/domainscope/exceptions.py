@@ -76,3 +76,11 @@ class HttpError(DomainScopeError):
 
 class HttpTimeoutError(HttpError):
     """The web server didn't answer in time."""
+
+
+class PortError(DomainScopeError):
+    """A port check couldn't start (closed or filtered ports are results, not errors)."""
+
+
+class PortLookupError(PortError):
+    """The host name didn't resolve to an IP address."""
