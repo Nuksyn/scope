@@ -164,6 +164,19 @@ Also fetch as Googlebot and as a mobile visitor from Google search, and compare 
 browser (redirect target, link domains, spam words). Finds SEO spam on hacked sites. A clean
 result is not proof: malware that checks Google's IP ranges cannot be caught this way.
 .TP
+.B \-\-redirects
+Also follow the four ways visitors reach the site,
+.BR http:// ", " https:// ", " http://www. " and " https://www.
+(for a www target: its bare twin), each to where it ends, in parallel. Flags
+.B HTTP_NO_HTTPS_REDIRECT
+when http:// is served without moving to https://, and
+.B HTTP_REDIRECTS_DIFFER
+when www and the bare domain end on different sites. An entry that fails (e.g. no DNS for www)
+is shown as
+.BR [x] .
+.B \-v
+shows every hop of each.
+.TP
 .B \-\-cache\-test
 Request the final page 10 more times and count how many came from a cache (HIT). The first
 request after a change is often a MISS; a working cache answers HIT after that.
@@ -354,6 +367,12 @@ Test the website on a specific server (e.g. the new or the old host) before or a
 .TP
 .B scope ssl example.com \-\-ip 192.0.2.10
 The certificate that server would present for example.com.
+.TP
+.B scope http example.com \-\-redirects
+Do http:// and www all end on the same https:// page?
+.TP
+.B scope http example.com \-\-redirects \-\-ip 192.0.2.10
+The same, on a specific server (the www variants use normal DNS unless the target is www).
 .TP
 .B scope http example.com \-\-cache\-test
 Is the page served from cache? 10 requests, counted as HIT or MISS.

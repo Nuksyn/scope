@@ -14,7 +14,7 @@ from domainscope.exceptions import HttpError, HttpTimeoutError
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.http import make_client
 from domainscope.helpers.log import logged
-from domainscope.helpers.target import Target
+from domainscope.helpers.target import Target, DomainTarget
 
 MAX_REDIRECTS = 10
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}
@@ -53,6 +53,18 @@ class Image:
     problem: str | None = None           # e.g. "404 Not Found", "text/html, not an image"
 
 
+@dataclass(frozen=True)
+class Entry:
+    """--redirects: one way into the site (e.g. http://www.example.com/) and where it ends up."""
+    start: str
+    hops: tuple[Hop, ...] = ()
+    error: str | None = None  # the request failed (e.g. no DNS for www), or a redirect loop
+
+    @property
+    def final(self) -> Hop | None:
+        return self.hops[-1] if self.hops and not self.error else None
+
+
 @dataclass
 class HttpResult:
     """Every hop from https://<target>/ to the final response, plus checks on the final HTML page."""
@@ -63,6 +75,7 @@ class HttpResult:
     images: tuple[Image, ...] = ()
     views: tuple[PageView, ...] = ()     # --cloaking: what each visitor profile got
     differences: tuple[Difference, ...] = ()  # --cloaking: how each differs from a normal browser
+    entries: tuple[Entry, ...] = ()      # --redirects: http/https x bare/www, each followed to its end
     cache_test: tuple[bool | None, ...] = ()  # --cache-test: per request, HIT / MISS / None (no cache header, failed)
     findings: list[Finding] = field(default_factory=list)
     error: HttpError | None = None
@@ -72,11 +85,13 @@ class HttpCheck:
     """GETs https://<target>/ and follows redirects itself, so every hop is timed and shown."""
 
     def __init__(self, target: Target | str, ip: IPv4Address | IPv6Address | None = None,
-                 cloaking: bool = False, cache_test: bool = False, http: httpx.Client | None = None):
+                 cloaking: bool = False, cache_test: bool = False, redirects: bool = False,
+                 http: httpx.Client | None = None):
         self.target = Target.parse(target) if isinstance(target, str) else target
         self._ip = ip  # --ip: requests for the target's own host go here; other hosts use normal DNS
         self._cloaking = cloaking  # also fetch as Googlebot / Google visitor and compare
         self._cache_test = cache_test  # also request the final URL CACHE_TEST_REQUESTS times, counting HITs
+        self._redirects = redirects  # also follow http://, http://www. and https://www. to their ends
         self._http = http
 
     def run(self) -> HttpResult:
@@ -100,7 +115,44 @@ class HttpCheck:
             self._check_cloaking(client, result)
         if self._cache_test:
             self._check_cache(client, result)
+        if self._redirects:
+            self._check_redirects(client, result)
         return result
+
+    def _entry_points(self) -> list[str]:
+        """http and https, for the host and (for a domain) its www / bare twin: how visitors type it."""
+        host = self.target.host
+        hosts = [host]
+        if isinstance(self.target, DomainTarget):
+            hosts.append(host.removeprefix("www.") if host.startswith("www.") else f"www.{host}")
+        hosts = [f"[{h}]" if ":" in h else h for h in hosts]  # IPv6 needs brackets in a URL
+        return [f"{scheme}://{h}/" for h in hosts for scheme in ("http", "https")]
+
+    def _check_redirects(self, client: httpx.Client, result: HttpResult) -> None:
+        """Follow every entry point (in parallel) and flag http that stays http, or entries ending apart."""
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            result.entries = tuple(pool.map(lambda url: self._follow_entry(client, url), self._entry_points()))
+
+        http_entry = result.entries[0]  # http://<host>/
+        if http_entry.final and http_entry.final.url.startswith("http://") and http_entry.final.status < 400:
+            result.findings.append(Finding(Severity.WARNING, "HTTP_NO_HTTPS_REDIRECT",
+                                           f"{http_entry.start} doesn't redirect to https://: visitors who type "
+                                           "the address get an unencrypted page."))
+        # Compared without the scheme: http that stays http is the warning above; this is about www vs bare.
+        endings = {entry.final.url.split("://", 1)[1] for entry in result.entries
+                   if entry.final and entry.final.status < 400}
+        if len(endings) > 1:
+            result.findings.append(Finding(Severity.INFO, "HTTP_REDIRECTS_DIFFER",
+                                           f"The www and bare addresses end on different sites: "
+                                           f"{', '.join(sorted(endings))}. Usually one redirects to the other."))
+
+    def _follow_entry(self, client: httpx.Client, url: str) -> Entry:
+        hops, loop = [], []
+        try:
+            self._follow(client, hops, loop, start=url)
+        except HttpError as e:
+            return Entry(url, tuple(hops), error=str(e))
+        return Entry(url, tuple(hops), error="redirect loop" if loop else None)
 
     def _check_cache(self, client: httpx.Client, result: HttpResult) -> None:
         """Request the final URL again and again: a cached page should come back as HIT after the first try."""
@@ -121,11 +173,11 @@ class HttpCheck:
                                            "every visit is built by the site's code, which is slower."))
 
     def _follow(self, client: httpx.Client, hops: list[Hop], findings: list[Finding],
-                headers: dict | None = None) -> str | None:
-        """Request https://<target>/ and follow redirects, appending every hop to `hops`
+                headers: dict | None = None, start: str | None = None) -> str | None:
+        """Request `start` (default https://<target>/) and follow redirects, appending every hop to `hops`
         (so the ones before a failure are kept). Returns the final page's HTML, if any."""
         host = f"[{self.target.host}]" if ":" in self.target.host else self.target.host  # IPv6 needs brackets in a URL
-        url = f"https://{host}/"
+        url = start or f"https://{host}/"
         seen = set()
         body = None
         while True:

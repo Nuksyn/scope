@@ -201,3 +201,49 @@ def test_cache_test_without_cache_headers_is_an_info_finding():
     assert result.cache_test == (None,) * CACHE_TEST_REQUESTS
     finding = next(f for f in result.findings if f.code == "HTTP_NOT_CACHED")
     assert finding.severity is Severity.INFO and "no cache header" in finding.message
+
+
+# --redirects: the four entry points
+
+def test_redirects_follows_every_entry_point():
+    web = fake_web({
+        "https://example.com/": (200, {}),
+        "http://example.com/": (301, {"Location": "https://example.com/"}),
+        "http://www.example.com/": (301, {"Location": "https://example.com/"}),
+        "https://www.example.com/": (301, {"Location": "https://example.com/"}),
+    })
+    result = HttpCheck("example.com", redirects=True, http=web).run()
+    assert [entry.start for entry in result.entries] == [
+        "http://example.com/", "https://example.com/", "http://www.example.com/", "https://www.example.com/"]
+    assert {entry.final.url for entry in result.entries} == {"https://example.com/"}
+    assert result.findings == []  # everything ends on one https page
+
+
+def test_redirects_flags_http_that_stays_http_and_www_apart():
+    web = fake_web({
+        "https://example.com/": (200, {}),
+        "http://example.com/": (200, {}),                # no redirect to https
+        "http://www.example.com/": (301, {"Location": "https://www.example.com/"}),
+        "https://www.example.com/": (200, {}),           # www is its own site
+    })
+    assert codes(HttpCheck("example.com", redirects=True, http=web).run()) == [
+        "HTTP_NO_HTTPS_REDIRECT", "HTTP_REDIRECTS_DIFFER"]
+
+
+def test_redirects_keeps_going_when_one_entry_fails():
+    web = fake_web({
+        "https://www.example.com/": (200, {}),
+        "http://www.example.com/": (301, {"Location": "https://www.example.com/"}),
+        "http://example.com/": httpx.ConnectError("no route"),
+        "https://example.com/": (301, {"Location": "https://www.example.com/"}),
+    })
+    result = HttpCheck("www.example.com", redirects=True, http=web).run()
+    failed = [entry for entry in result.entries if entry.error]
+    assert [entry.start for entry in failed] == ["http://example.com/"]  # the bare twin of www
+    assert failed[0].final is None
+
+
+def test_redirects_on_an_ip_has_no_www():
+    web = fake_web({"https://192.0.2.1/": (200, {}), "http://192.0.2.1/": (200, {})})
+    result = HttpCheck("192.0.2.1", redirects=True, http=web).run()
+    assert [entry.start for entry in result.entries] == ["http://192.0.2.1/", "https://192.0.2.1/"]

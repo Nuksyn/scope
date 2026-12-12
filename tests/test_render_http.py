@@ -94,3 +94,19 @@ def test_cache_test_score_and_verbose_rows(capsys):
                for line in lines)
     assert any("Request 1" in line and "MISS" in line for line in lines)
     assert any("Request 4" in line and "no cache status" in line for line in lines)
+
+
+def test_redirects_rows_and_markers(capsys):
+    from domainscope.checks.http import Entry
+    entries = (
+        Entry("http://example.com/", (Hop("http://example.com/", 301, "Moved", 3), FINAL)),
+        Entry("http://www.example.com/", (Hop("http://www.example.com/", 200, "OK", 3),)),
+        Entry("https://www.example.com/", error="no route"),
+    )
+    lines = render(capsys, HttpResult(TARGET, hops=[FINAL], entries=entries))
+    assert any(line.startswith("[+] http://example.com/") and line.endswith("200 https://www.example.com/  (1 redirect)")
+               for line in lines)
+    assert any(line.startswith("[!] http://www.example.com/") for line in lines)  # stays on http
+    assert any(line.startswith("[x] https://www.example.com/") and line.endswith("failed: no route") for line in lines)
+    verbose = "\n".join(render(capsys, HttpResult(TARGET, hops=[FINAL], entries=entries[:1]), verbosity=1))
+    assert "301 http://example.com/  ->  200" in verbose  # long rows wrap, so only the start is checked

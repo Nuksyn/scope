@@ -195,6 +195,9 @@ def http(
     cloaking: bool = typer.Option(False, "--cloaking",
                                   help="Also fetch as Googlebot and as a Google-search visitor, and compare "
                                        "(finds SEO spam shown only to search engines)."),
+    redirects: bool = typer.Option(False, "--redirects",
+                                   help="Also follow http://, https://, http://www. and https://www. to where they "
+                                        "end (missing https redirect, entries ending apart)."),
     cache_test: bool = typer.Option(False, "--cache-test",
                                     help="Request the final page 10 more times and count how many came from a cache."),
     verbose: int = VERBOSE,
@@ -203,7 +206,7 @@ def http(
 ):
     """Fetch https://<target>/ and show every redirect, its timing and the final headers."""
     try:
-        check = HttpCheck(target, ip=_pin_ip(ip), cloaking=cloaking, cache_test=cache_test)
+        check = HttpCheck(target, ip=_pin_ip(ip), cloaking=cloaking, cache_test=cache_test, redirects=redirects)
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
     _report(ctx.obj, check.run(), render_http, verbose, no_findings, as_json)

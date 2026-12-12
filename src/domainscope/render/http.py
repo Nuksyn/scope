@@ -1,6 +1,6 @@
 from domainscope.checks.cloaking import Difference
 from domainscope.checks.http import (
-    HttpResult, Hop, CACHE_STATUS_HEADERS, CACHE_POLICY_HEADERS, cache_verdict,
+    HttpResult, Hop, Entry, CACHE_STATUS_HEADERS, CACHE_POLICY_HEADERS, cache_verdict,
 )
 from domainscope.helpers.printer import Printer, Status
 from domainscope.render.findings import render_findings
@@ -32,6 +32,8 @@ def render_http(result: HttpResult, printer: Printer,
             for name, value in headers:
                 printer.line(name, value)
 
+    if result.entries:
+        _render_entries(result, printer, verbosity)
     _render_cache(result, printer, verbosity)
 
     images = [image for image in result.images if verbosity >= 1 or not image.ok]
@@ -66,6 +68,30 @@ def _render_cloaking(result: HttpResult, printer: Printer, verbosity: int) -> No
         # the blind spot, always shown so a clean result isn't over-trusted
         printer.line("Note", "Malware that checks Google's real IP ranges can't be caught from here: "
                              "no finding doesn't prove the site is clean.")
+
+
+def _render_entries(result: HttpResult, printer: Printer, verbosity: int) -> None:
+    """--redirects: one row per entry point, ending where it lands (-v: every hop on the way)."""
+    with printer.section("Redirects"):
+        for entry in result.entries:
+            if entry.error:
+                printer.line(entry.start, f"failed: {entry.error}", status=Status.FAIL)
+                continue
+            if verbosity >= 1:
+                path = "  ->  ".join(f"{hop.status} {hop.url}" for hop in entry.hops)
+            else:
+                redirects = len(entry.hops) - 1
+                path = f"{entry.final.status} {entry.final.url}  ({redirects} redirect{'' if redirects == 1 else 's'})"
+            printer.line(entry.start, path, status=_entry_status(entry))
+
+
+def _entry_status(entry: Entry) -> Status:
+    """[+] ends on a working https page, [!] ends on http:// or a 4xx, [x] ends on a 5xx."""
+    if entry.final.status >= 500:
+        return Status.FAIL
+    if entry.final.status >= 400 or entry.final.url.startswith("http://"):
+        return Status.WARN
+    return Status.OK
 
 
 def _render_cache(result: HttpResult, printer: Printer, verbosity: int) -> None:
