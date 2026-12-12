@@ -29,7 +29,7 @@ from domainscope.helpers.target import Target, IPTarget
 from domainscope.render.deepscan import render_deepscan
 from domainscope.render.dns import render_dns
 from domainscope.render.email import render_email
-from domainscope.render.http import render_http
+from domainscope.render.http import render_http, render_http_headers
 from domainscope.render.json import render_json
 from domainscope.render.port import render_port
 from domainscope.render.ptr import render_ptr
@@ -210,6 +210,8 @@ def http(
                                         "end (missing https redirect, entries ending apart)."),
     cache_test: bool = typer.Option(False, "--cache-test",
                                     help="Request the final page 10 more times and count how many came from a cache."),
+    headers_only: bool = typer.Option(False, "--headers",
+                                      help="Only the status line and all headers of each response, like curl -sIL."),
     verbose: int = VERBOSE,
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
@@ -217,11 +219,14 @@ def http(
     """Fetch https://<target>/ and show every redirect, its timing and the final headers."""
     # TODO: --user-agent option for one run, overriding the `user_agent` setting
     #  (set_user_agent() before HttpCheck; --cloaking keeps its own visitor User-Agents).
+    if headers_only and (cloaking or cache_test or redirects):
+        raise typer.BadParameter("--headers shows headers only: not with --cloaking, --cache-test or --redirects")
     try:
-        check = HttpCheck(target, ip=_pin_ip(ip), cloaking=cloaking, cache_test=cache_test, redirects=redirects)
+        check = HttpCheck(target, ip=_pin_ip(ip), cloaking=cloaking, cache_test=cache_test, redirects=redirects,
+                          page_checks=not headers_only)
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
-    _report(ctx.obj, check.run(), render_http, verbose, no_findings, as_json)
+    _report(ctx.obj, check.run(), render_http_headers if headers_only else render_http, verbose, no_findings, as_json)
 
 
 def _pin_ip(value: str | None):

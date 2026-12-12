@@ -50,6 +50,17 @@ def render_http(result: HttpResult, printer: Printer,
         _render_cloaking(result, printer, verbosity)
 
 
+def render_http_headers(result: HttpResult, printer: Printer,
+                        verbosity: int = 0, show_findings: bool = True) -> None:
+    """--headers, like curl -sIL: every response's status line and all its headers, nothing else."""
+    render_findings(printer, result.findings, show_findings)
+    for position, hop in enumerate(result.hops):
+        with printer.section("Response Headers"):
+            printer.line(f"#{position}", f"{hop.status} {hop.reason}  {hop.url}", status=_status(hop))
+            for name, value in hop.headers:
+                printer.line(name, value)
+
+
 def _render_cloaking(result: HttpResult, printer: Printer, verbosity: int) -> None:
     """One row per visitor profile: where it ended and what it saw that a browser didn't."""
     differences = {difference.profile: difference for difference in result.differences}

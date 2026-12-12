@@ -404,3 +404,10 @@ def test_connect_failure_exits_1(connection):
 def test_dns_types_as_a_comma_list(check):
     runner.invoke(app, ["dns", "example.com", "-t", "ns, a", "-t", "MX"])
     assert check.return_value.run.call_args.args[0] == ("ns", "a", "MX")
+
+
+def test_http_headers_skips_page_checks_and_extras():
+    with patch("domainscope.cli.HttpCheck") as check:
+        runner.invoke(app, ["http", "example.com", "--headers"])
+    assert check.call_args.kwargs["page_checks"] is False
+    assert runner.invoke(app, ["http", "example.com", "--headers", "--redirects"]).exit_code == 2

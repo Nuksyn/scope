@@ -180,6 +180,12 @@ is shown as
 .B \-v
 shows every hop of each.
 .TP
+.B \-\-headers
+Only the status line and all headers of every response (each redirect hop too), like
+.BR "curl \-sIL" ;
+no page checks or other sections. Not with
+.BR \-\-cloaking ", " \-\-cache\-test " or " \-\-redirects .
+.TP
 .B \-\-cache\-test
 Request the final page 10 more times and count how many came from a cache (HIT). The first
 request after a change is often a MISS; a working cache answers HIT after that.
@@ -414,6 +420,9 @@ Redirect chain with status codes and timings, key headers, mixed content, broken
 .TP
 .B scope http example.com \-v
 Every response header.
+.TP
+.B scope http example.com \-\-headers
+Only the headers, of every hop: like curl \-sIL.
 .TP
 .B scope http example.com \-\-ip 192.0.2.10
 Test the website on a specific server (e.g. the new or the old host) before or after DNS points there.

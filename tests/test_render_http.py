@@ -110,3 +110,14 @@ def test_redirects_rows_and_markers(capsys):
     assert any(line.startswith("[x] https://www.example.com/") and line.endswith("failed: no route") for line in lines)
     verbose = "\n".join(render(capsys, HttpResult(TARGET, hops=[FINAL], entries=entries[:1]), verbosity=1))
     assert "301 http://example.com/  ->  200" in verbose  # long rows wrap, so only the start is checked
+
+
+def test_headers_only_shows_every_hop_and_nothing_else(capsys):
+    from domainscope.render.http import render_http_headers
+    first = Hop("http://example.com/", 301, "Moved Permanently", 5, headers=(("location", "https://example.com/"),))
+    result = HttpResult(TARGET, hops=[first, FINAL])
+    render_http_headers(result, Printer())
+    out = capsys.readouterr().out
+    assert out.count("Response Headers") == 2
+    assert "301 Moved Permanently  http://example.com/" in out and "location" in out
+    assert "Cache" not in out and "Redirect Chain" not in out
