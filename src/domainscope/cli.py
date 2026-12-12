@@ -9,7 +9,7 @@ from domainscope.checks.deepscan import DeepScanCheck
 from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES
 from domainscope.checks.email import EmailCheck
 from domainscope.checks.http import HttpCheck
-from domainscope.checks.port import PortCheck, PRESETS
+from domainscope.checks.port import PortCheck, PRESETS, parse_ports
 from domainscope.checks.ptr import PtrCheck
 from domainscope.checks.recon import ReconCheck
 from domainscope.checks.ssl import SslCheck
@@ -233,22 +233,31 @@ def port(
     ctx: typer.Context,
     target: str = typer.Argument(..., help="Domain, URL or IP address."),
     ports: list[int] | None = typer.Argument(None, min=1, max=65535, help="TCP ports to test, e.g. 22 3306."),
+    port_list: str | None = typer.Option(None, "--ports", "-p",
+                                         help="Ports as a list with ranges, e.g. 22,80,443,8000-8010."),
     presets: list[str] | None = typer.Option(
-        None, "--preset", help=f"Port group (repeatable): {', '.join(PRESETS)}. Default: web, if no ports are given."),
+        None, "--preset", help=f"Port group (repeatable): {', '.join(PRESETS)}. Default: web, if no ports are given. "
+                               "--preset mail alone tests the domain's mail server (MX)."),
     verbose: int = VERBOSE,
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
 ):
     """Test which TCP ports are open, closed or filtered, and show service banners."""
-    if not ports and not presets:
+    try:
+        listed = parse_ports(port_list) if port_list else ()
+    except ValueError as e:
+        raise typer.BadParameter(str(e), param_hint="--ports")
+    explicit = (*(ports or []), *listed)
+    use_mx = presets == ["mail"] and not explicit  # mail ports belong to the mail server, not the website
+    if not explicit and not presets:
         presets = ["web"]
     unknown = [name for name in presets or [] if name not in PRESETS]
     if unknown:
         raise typer.BadParameter(f"unknown preset {unknown[0]!r}; choose from {', '.join(PRESETS)}",
                                  param_hint="--preset")
-    all_ports = (*(ports or []), *(number for name in presets or [] for number in PRESETS[name]))
+    all_ports = (*explicit, *(number for name in presets or [] for number in PRESETS[name]))
     try:
-        check = PortCheck(target, all_ports)
+        check = PortCheck(target, all_ports, use_mx=use_mx)
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
     _report(ctx.obj, check.run(), render_port, verbose, no_findings, as_json)

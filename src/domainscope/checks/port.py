@@ -3,15 +3,19 @@ from dataclasses import dataclass, field
 from enum import Enum
 import socket
 
-from domainscope.exceptions import PortError, PortLookupError
+import dns.rdatatype
+
+from domainscope.exceptions import PortError, PortLookupError, DnsError
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.log import logged
-from domainscope.helpers.target import Target
+from domainscope.helpers.resolver import DnsResolver
+from domainscope.helpers.target import Target, DomainTarget
 
-CONNECT_TIMEOUT_SECONDS = 5.0
+CONNECT_TIMEOUT_SECONDS = 3.0   # a filtered port answers nothing, so every run waits this long once
 BANNER_TIMEOUT_SECONDS = 1.5   # services that greet first (SSH, FTP, SMTP, POP3, IMAP) do so at once
 BANNER_MAX_BYTES = 200
 MAX_WORKERS = 20
+MAX_PORTS = 1000  # one run; a bigger scan is out of scope for a support tool
 
 PRESETS = {
     "web": (80, 443, 8080, 8443),                          # 8080/8443: alternative HTTP/HTTPS (proxies, app servers, Plesk)
@@ -25,6 +29,22 @@ PRESETS = {
     "remote": (3389, 5900),                                # RDP, VNC
 }
 PRESETS["all"] = tuple(dict.fromkeys(port for ports in PRESETS.values() for port in ports))  # every port above, once
+
+
+def parse_ports(text: str) -> tuple[int, ...]:
+    """--ports text -> port numbers: "80,443,8000-8010" (spaces allowed). Raises ValueError on bad input."""
+    ports = []
+    for part in text.replace(" ", "").split(","):
+        first, dash, last = part.partition("-")  # "8000-8010" -> ("8000", "-", "8010"); "80" -> ("80", "", "")
+        if not first.isdigit() or (dash and not last.isdigit()):  # "80-" has a dash but no end
+            raise ValueError(f"{part!r} is not a port or a range like 8000-8010")
+        start, end = int(first), int(last or first)
+        if not 1 <= start <= end <= 65535:
+            raise ValueError(f"{part!r}: ports go from 1 to 65535, low to high")
+        ports.extend(range(start, end + 1))
+    if len(ports) > MAX_PORTS:
+        raise ValueError(f"{len(ports)} ports: at most {MAX_PORTS} per run")
+    return tuple(ports)
 
 
 class PortState(Enum):
@@ -46,6 +66,7 @@ class PortStatus:
 class PortResult:
     """TCP reachability of several ports, all tested on the same IP."""
     target: Target
+    host: str | None = None     # the name actually tested: the target, or its mail server (use_mx)
     ip: str | None = None
     ports: tuple[PortStatus, ...] = ()
     findings: list[Finding] = field(default_factory=list)
@@ -55,14 +76,17 @@ class PortResult:
 class PortCheck:
     """Tries a TCP connection to each port (in parallel) and reads a banner from open ones."""
 
-    def __init__(self, target: Target | str, ports: tuple[int, ...]):
+    def __init__(self, target: Target | str, ports: tuple[int, ...], use_mx: bool = False):
+        """use_mx: test the domain's mail server (its preferred MX host) instead of the domain itself."""
         self.target = Target.parse(target) if isinstance(target, str) else target
         self.ports = tuple(dict.fromkeys(ports))  # drop repeats, keep the given order
+        self._use_mx = use_mx and isinstance(self.target, DomainTarget)  # an IP has no MX
 
     def run(self) -> PortResult:
         result = PortResult(self.target)
         try:
-            result.ip = self._resolve()
+            result.host = self._mail_host() if self._use_mx else self.target.host
+            result.ip = self._resolve(result.host)
         except PortError as e:
             result.error = e
             result.findings.append(Finding(Severity.WARNING, "PORT_LOOKUP_FAILED",
@@ -73,10 +97,21 @@ class PortCheck:
             result.ports = tuple(pool.map(lambda port: _probe(result.ip, port), self.ports))
         return result
 
-    def _resolve(self) -> str:
+    def _mail_host(self) -> str:
+        """The MX host with the lowest preference number (the one mail goes to first); with no MX
+        records, mail goes to the domain itself (that's the rule mail servers follow)."""
+        try:
+            records = DnsResolver().lookup(self.target.name, dns.rdatatype.MX, missing_ok=True)
+        except DnsError as e:  # already logged by the resolver
+            raise PortLookupError(f"{self.target.host}: MX lookup failed: {e}") from e
+        if records is None or not records.values:
+            return self.target.host
+        preference, host = min((int(value.split()[0]), value.split()[1]) for value in records.values)
+        return host.rstrip(".")
+
+    def _resolve(self, host: str) -> str:
         """One address, so every port is tested on the same IP: IPv4 when the host has one
         (predictable across machines), otherwise its first IPv6 address."""
-        host = self.target.host
         try:
             addresses = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
         except OSError as e:  # socket.gaierror is a subclass

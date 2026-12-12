@@ -15,7 +15,8 @@ from domainscope.cli import app
 from domainscope.helpers.config import Config
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.http import make_client
-from domainscope.helpers.target import DomainTarget
+from domainscope.checks.port import PortResult, PRESETS
+from domainscope.helpers.target import DomainTarget, Target
 from tests.cert_fakes import make_cert
 from tests.rdap_fakes import transport
 from tests.test_cloaking import cloaking_site
@@ -366,3 +367,21 @@ def test_update_refuses_a_copy_not_installed_by_uv(_latest, _command):
 @patch("domainscope.cli.UpdateChecker.latest", return_value=None)
 def test_update_offline(_latest):
     assert runner.invoke(app, ["update"]).exit_code == 1
+
+
+@pytest.mark.parametrize("args, use_mx, ports", [
+    (["port", "example.com", "--ports", "22,8000-8001"], False, (22, 8000, 8001)),
+    (["port", "example.com", "25", "-p", "80"], False, (25, 80)),
+    (["port", "example.com", "--preset", "mail"], True, PRESETS["mail"]),
+    (["port", "example.com", "--preset", "mail", "--preset", "web"], False, PRESETS["mail"] + PRESETS["web"]),
+])
+def test_port_lists_and_mail_server(args, use_mx, ports):
+    with patch("domainscope.cli.PortCheck") as check:
+        check.return_value.run.return_value = PortResult(Target.parse("example.com"))
+        runner.invoke(app, args)
+    assert check.call_args.args[1] == ports
+    assert check.call_args.kwargs["use_mx"] is use_mx
+
+
+def test_port_bad_list_exits_2():
+    assert runner.invoke(app, ["port", "example.com", "--ports", "80-"]).exit_code == 2

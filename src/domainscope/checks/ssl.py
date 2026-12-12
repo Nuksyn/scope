@@ -134,7 +134,7 @@ class SslCheck:
         try:
             with socket.create_connection(address, timeout=TIMEOUT_SECONDS) as sock:
                 if self._starttls:
-                    _smtp_starttls(sock)
+                    smtp_starttls(sock)
                 with context.wrap_socket(sock, server_hostname=host) as tls:
                     return Handshake(
                         ip=tls.getpeername()[0],
@@ -173,7 +173,7 @@ class SslCheck:
         return [Finding(Severity.CRITICAL, finding_code, message)]
 
 
-def _smtp_starttls(sock: socket.socket) -> None:
+def smtp_starttls(sock: socket.socket) -> None:
     """The plain-text SMTP exchange before TLS: greeting, EHLO, STARTTLS (each must succeed)."""
     reader = sock.makefile("rb")  # safe: the server sends nothing more until our TLS hello
     _smtp_expect(reader, "220")   # greeting

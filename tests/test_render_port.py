@@ -24,19 +24,20 @@ def test_ip_then_one_row_per_port(capsys):
     lines = render(capsys, PortResult(TARGET, ip="192.0.2.10", ports=PORTS))
 
     assert lines[0].startswith(HEADER_LEAD + "Ports")
-    assert lines[1:6] == [
+    assert lines[1:7] == [
         "    IP           :: 192.0.2.10",
         "[+] 22 (ssh)     :: open: SSH-2.0-OpenSSH_9.6",
         "[+] 443 (https)  :: open",
         "[-] 3306 (mysql) :: closed",
-        "[!] 12345        :: filtered",
+        "[-] 12345        :: filtered",  # normal behind a firewall: no warning marker
+        "[*] Summary      :: 2 open, 1 closed, 1 filtered",
     ]
 
 
 def test_verbose_adds_the_filtered_reason(capsys):
     lines = render(capsys, PortResult(TARGET, ip="192.0.2.10", ports=PORTS), verbosity=1)
 
-    assert "[!] 12345        :: filtered (timed out)" in lines
+    assert "[-] 12345        :: filtered (timed out)" in lines
 
 
 def test_banner_markup_is_printed_as_text(capsys):
@@ -53,3 +54,9 @@ def test_failed_lookup_prints_only_findings(capsys):
 
     assert lines[1] == "[!] PORT_LOOKUP_FAILED :: no such host"
     assert not any("Ports" in line for line in lines)
+
+
+def test_mail_server_shown_when_it_was_tested(capsys):
+    result = PortResult(TARGET, host="mx1.example.net", ip="192.0.2.25", ports=(PortStatus(25, PortState.OPEN),))
+    lines = render(capsys, result)
+    assert lines[1].split() == ["Mail", "server", "::", "mx1.example.net"]

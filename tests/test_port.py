@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from domainscope.checks.port import PortCheck, PortState, PRESETS
+from domainscope.checks.port import PortCheck, PortState, PRESETS, parse_ports
 from domainscope.exceptions import PortLookupError
 from domainscope.helpers.findings import Severity
 from domainscope.render.port import SERVICES
@@ -126,3 +126,37 @@ def test_every_preset_port_has_a_label():
 def test_ipv4_preferred(mock_connect, addresses, expected):
     with patch("socket.getaddrinfo", return_value=addresses):
         assert PortCheck("example.com", (80,)).run().ip == expected
+
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("80", (80,)), ("22,80,443", (22, 80, 443)), ("8000-8003, 25", (8000, 8001, 8002, 8003, 25)),
+])
+def test_parse_ports(text, expected):
+    assert parse_ports(text) == expected
+
+
+@pytest.mark.parametrize("text", ["", "http", "80,", "80-", "-80", "0", "70000", "90-80", "1-2000"])
+def test_parse_ports_rejects(text):
+    with pytest.raises(ValueError):
+        parse_ports(text)
+
+
+@pytest.mark.parametrize("mx_values, expected_host", [
+    (("20 backup.example.net.", "10 mx1.example.net."), "mx1.example.net"),  # lowest preference wins
+    (None, "example.com"),                                                   # no MX: the domain itself
+])
+@patch("socket.getaddrinfo", return_value=ADDRESSES)
+@patch("socket.create_connection", side_effect=ConnectionRefusedError())
+@patch("domainscope.checks.port.DnsResolver")
+def test_use_mx_tests_the_mail_server(resolver, mock_connect, mock_getaddrinfo, mx_values, expected_host):
+    resolver.return_value.lookup.return_value = MagicMock(values=mx_values) if mx_values else None
+    result = PortCheck("example.com", (25,), use_mx=True).run()
+    assert result.host == expected_host
+    mock_getaddrinfo.assert_called_once_with(expected_host, None, type=socket.SOCK_STREAM)
+
+
+@patch("socket.getaddrinfo", return_value=ADDRESSES)
+@patch("socket.create_connection", side_effect=ConnectionRefusedError())
+def test_use_mx_ignored_for_an_ip(mock_connect, mock_getaddrinfo):
+    assert PortCheck("192.0.2.10", (25,), use_mx=True).run().host == "192.0.2.10"

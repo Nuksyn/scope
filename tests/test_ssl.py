@@ -5,7 +5,7 @@ import ssl
 
 import pytest
 
-from domainscope.checks.ssl import SslCheck, CertInfo, Handshake, _smtp_starttls
+from domainscope.checks.ssl import SslCheck, CertInfo, Handshake, smtp_starttls
 from domainscope.exceptions import SslConnectError, SslTimeoutError, SslHandshakeError
 from tests.cert_fakes import make_cert
 
@@ -129,7 +129,7 @@ def fake_smtp(replies: bytes) -> MagicMock:
 
 def test_starttls_exchange():
     sock = fake_smtp(b"220 mx ready\r\n250-mx hello\r\n250-PIPELINING\r\n250 STARTTLS\r\n220 go ahead\r\n")
-    _smtp_starttls(sock)
+    smtp_starttls(sock)
     assert [call.args[0] for call in sock.sendall.call_args_list] == [b"EHLO domainscope\r\n", b"STARTTLS\r\n"]
 
 
@@ -140,7 +140,7 @@ def test_starttls_exchange():
 ])
 def test_starttls_failures(replies, message):
     with pytest.raises(SslHandshakeError, match=message):
-        _smtp_starttls(fake_smtp(replies))
+        smtp_starttls(fake_smtp(replies))
 
 
 @pytest.mark.parametrize("port, expected", [(25, True), (587, True), (465, False), (443, False)])
