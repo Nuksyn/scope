@@ -1,0 +1,229 @@
+.\" Man page for scope (Domain Scope). View without installing: man ./man/scope.1
+.TH SCOPE 1 "2026-12-12" "Domain Scope 0.3.0" "User Commands"
+.SH NAME
+scope \- domain and network diagnostics for hosting support (DNS, WHOIS, SSL, HTTP, ports, mail)
+.SH SYNOPSIS
+.B scope
+.RB [ \-\-version ]
+.RB [ \-\-help ]
+.I command
+.RI [ options ]
+.I target
+.PP
+.B scope
+.I command
+.I target
+.RB [ \-v ...]
+.RB [ \-\-no\-findings ]
+.RB [ \-\-json ]
+.SH DESCRIPTION
+.B scope
+checks a customer's domain or IP the way a support engineer would: who registered it,
+what its DNS says, whether its certificate is trusted, how the website answers, which ports
+are open and whether its mail setup is valid.
+.PP
+Every command prints a
+.B Findings
+section first (what is wrong and what it means), then the raw data.
+Lines use markers:
+.B [+]
+ok,
+.B [!]
+warning,
+.B [x]
+failure,
+.B [\-]
+absent,
+.B [*]
+information.
+.PP
+A
+.I target
+may be a domain, a URL (the scheme, path and port are dropped) or an IP address.
+Internationalised names are converted to punycode. CIDR ranges and email addresses are rejected.
+.SH GLOBAL OPTIONS
+.TP
+.BR \-V ", " \-\-version
+Print the version and exit.
+.TP
+.B \-\-help
+Show help. Works after any command too, e.g.
+.BR "scope ssl \-\-help" .
+.TP
+.BR \-\-install\-completion ", " \-\-show\-completion
+Install, or print, shell tab completion.
+.SH COMMON OPTIONS
+Given after the command, e.g.
+.BR "scope dns example.com \-v" .
+.TP
+.BR \-v ", " \-\-verbose
+More detail; repeatable
+.RB ( \-vv ).
+Without it: findings and key facts only.
+.TP
+.B \-\-no\-findings
+Hide the Findings section for this run. Findings still decide the exit status.
+.TP
+.B \-\-json
+Print the whole result as JSON, always including findings. Same exit status.
+.SH COMMANDS
+.SS dns \fIdomain\fR
+DNS records, shown dig\-style. By default A, AAAA, CNAME, MX, NS, TXT, DS and CAA; types with no
+records are left out. NXDOMAIN means the name does not exist in DNS, not that the domain is
+unregistered: check
+.BR whois .
+.TP
+.BR \-t ", " \-\-type " \fITYPE\fR"
+Query this record type instead (repeatable), e.g.
+.BR "\-t MX \-t TXT" .
+.SS ptr \fIip\fR
+Reverse DNS name of an IPv4 or IPv6 address. A missing PTR is information only.
+.SS whois \fItarget\fR
+For a domain: registrar, dates, registry statuses, nameservers and abuse contact, via RDAP;
+classic WHOIS (raw text) when the TLD has no RDAP server. A subdomain is looked up as its
+registered parent. Unregistered, on hold, in redemption, expired and expiring domains raise findings.
+For an IP: the owning network, range, country, organisation, abuse contact and PTR.
+.SS ssl \fItarget\fR
+TLS certificate: trust (against the certifi CA list), subject, issuer, expiry, names (SANs),
+protocol and cipher;
+.B \-v
+adds the chain. Finds expired, not yet valid, hostname mismatch, incomplete chain, self\-signed
+and untrusted certificates. On ports 25 and 587, TLS starts with SMTP STARTTLS.
+.TP
+.BR \-p ", " \-\-port " \fIPORT\fR"
+TCP port (default 443), e.g. 465, 993, 995.
+.TP
+.BI \-\-ip " IP"
+Connect to this IP but still send and verify the domain name (e.g. test a new server before
+DNS moves).
+.SS http \fItarget\fR
+Fetches
+.BI https:// target /
+and follows every redirect itself: status and time to first byte per hop, key headers
+.RB ( \-v :
+all). On the final HTML page: mixed content and broken images. Finds redirect loops and
+4xx/5xx answers.
+.TP
+.BI \-\-ip " IP"
+Send requests for the target's host to this IP (Host header and SNI stay the domain). A redirect
+to another host uses normal DNS and is marked
+.BR "not pinned" .
+.TP
+.B \-\-cloaking
+Also fetch as Googlebot and as a mobile visitor from Google search, and compare with a normal
+browser (redirect target, link domains, spam words). Finds SEO spam on hacked sites. A clean
+result is not proof: malware that checks Google's IP ranges cannot be caught this way.
+.SS port \fItarget\fR [\fIports\fR...]
+Tests TCP ports: open, closed (refused) or filtered (no answer), with the first banner line
+the service sends. IPv4 is used when the host has an A record. Closed ports are data, not
+problems. Ports and presets combine; with neither, the
+.B web
+preset is used.
+.TP
+.BI \-\-preset " NAME"
+A port group (repeatable):
+.RS
+.TP 13
+.B web
+80, 443, 8080, 8443
+.TP
+.B cpanel
+2082, 2083, 2086, 2087, 2095, 2096, 2077, 2078
+.TP
+.B plesk
+8443, 8880, 8447
+.TP
+.B directadmin
+2222
+.TP
+.B dns
+53, 853 (TCP only)
+.TP
+.B mail
+25, 465, 587, 2525, 110, 995, 143, 993, 4190
+.TP
+.B ssh\-ftp
+22, 21, 990
+.TP
+.B db
+3306, 5432, 1433, 27017, 6379
+.TP
+.B remote
+3389, 5900
+.TP
+.B all
+every port above, once
+.RE
+.SS email \fIdomain\fR
+Mail setup: MX, SPF (including the 10\-lookup limit across includes), DMARC, DKIM at a list
+of known selectors, and the MX servers' IPv4 addresses on six DNS blocklists.
+Each DKIM key is marked
+.B confirmed
+(its CNAME points to the provider),
+.B consistent
+(MX or SPF point to the same provider) or
+.BR "name only" .
+.SS recon \fIdomain\fR
+.BR whois ", " dns ", " ssl " and " http
+in parallel. One Findings section for all of them, root causes first (e.g. "the site is down
+because the domain is on hold"), then each check's data. Domains only.
+.SH EXIT STATUS
+.TP
+.B 0
+No problems found (information findings only).
+.TP
+.B 1
+At least one warning or critical finding.
+.TP
+.B 2
+Bad input (e.g. an IP where a domain is needed, an unknown record type) or a broken config file.
+.SH FILES
+Paths are per user and per operating system; shown here for Linux.
+.TP
+.I ~/.config/domainscope/config.toml
+Optional settings (TOML):
+.RS
+.TP
+.B show_findings
+show the Findings section (default true)
+.TP
+.B domain_expiry_warn_days
+warn when a domain expires within this many days (default 30)
+.TP
+.B ssl_expiry_warn_days
+warn when a certificate expires within this many days (default 14)
+.RE
+.TP
+.I ~/.local/state/domainscope/log/errors.log
+Every caught error with its traceback. Never rotated; past 200 MB each run prints a warning.
+.TP
+.I data/dkim_selectors.toml
+(inside the package) the DKIM selectors
+.B email
+tries, with their providers.
+.SH EXAMPLES
+.TP
+.B scope recon example.com
+Quick overall check.
+.TP
+.B scope dns example.com \-t MX \-t TXT
+Only MX and TXT records.
+.TP
+.B scope ssl mail.example.com \-p 587
+Certificate on the mail submission port, via STARTTLS.
+.TP
+.B scope http example.com \-\-ip 192.0.2.10
+Test the website on a new server before DNS points there.
+.TP
+.B scope port example.com \-\-preset cpanel \-\-preset mail
+Panel and mail ports.
+.TP
+.B scope email example.com \-\-json
+Mail check as JSON for scripts.
+.SH NOTES
+No caching: every run queries the network fresh. No root or admin rights are needed.
+.SH SEE ALSO
+.BR dig (1),
+.BR whois (1),
+.BR openssl (1),
+.BR curl (1)
