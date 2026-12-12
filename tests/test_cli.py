@@ -398,3 +398,9 @@ def test_connect_failure_exits_1(connection):
     result = runner.invoke(app, ["connect", "https://example.com/", "25"])
     assert result.exit_code == 1 and "[x] example.com:25: Connection refused" in result.stderr
     assert connection.call_args.args[:2] == ("example.com", 25)  # a URL is reduced to its host
+
+
+@patch("domainscope.cli.DnsCheck")
+def test_dns_types_as_a_comma_list(check):
+    runner.invoke(app, ["dns", "example.com", "-t", "ns, a", "-t", "MX"])
+    assert check.return_value.run.call_args.args[0] == ("ns", "a", "MX")

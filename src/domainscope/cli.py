@@ -107,7 +107,7 @@ def dns(
     ctx: typer.Context,
     domain: str = typer.Argument(..., help="Domain or URL to look up."),
     record_types: list[str] | None = typer.Option(
-        None, "--type", "-t", help="Record type to query (repeatable). Default: the common types."),
+        None, "--type", "-t", help="Record types to query: -t ns,a or -t NS -t A. Default: the common types."),
     trace: bool = typer.Option(False, "--trace",
                                help="Resolve step by step from the root servers (the first --type, default A)."),
     propagation: bool = typer.Option(False, "--propagation",
@@ -120,6 +120,8 @@ def dns(
     as_json: bool = JSON,
 ):
     """Look up a domain's DNS records."""
+    if record_types:  # "-t ns,a" is the same as "-t ns -t a"
+        record_types = [part.strip() for value in record_types for part in value.split(",") if part.strip()]
     try:
         modes = trace + propagation + dnssec  # bools add up as 0/1
         if modes > 1:

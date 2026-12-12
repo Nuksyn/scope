@@ -74,8 +74,11 @@ unregistered: check
 .BR whois .
 .TP
 .BR \-t ", " \-\-type " \fITYPE\fR"
-Query this record type instead (repeatable), e.g.
+Query these record types instead: a comma list or repeated, e.g.
+.B \-t ns,a
+or
 .BR "\-t MX \-t TXT" .
+Case doesn't matter.
 .TP
 .B \-\-trace
 Resolve step by step from the root servers, like
@@ -361,7 +364,7 @@ Everything recon does, plus DNSSEC, propagation and mail. Takes several seconds.
 Any URL works: protocol, path and port are stripped.
 .SS DNS
 .TP
-.B scope dns example.com \-t MX \-t TXT
+.B scope dns example.com \-t mx,txt
 Only MX and TXT records.
 .TP
 .B scope dns _dmarc.example.com \-t TXT
@@ -376,7 +379,7 @@ Ask 1.1.1.1 instead of your own resolver (also google, quad9, opendns, or any IP
 .B scope dns example.com \-\-trace
 Follow the delegation from the root servers to the domain's own nameservers.
 .TP
-.B scope dns example.com \-\-propagation \-t A \-t MX \-t SOA
+.B scope dns example.com \-\-propagation \-t a,mx,soa
 Has a change reached every resolver? A different SOA serial means not yet.
 .TP
 .B scope dns example.com \-\-dnssec \-v
