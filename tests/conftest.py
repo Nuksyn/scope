@@ -1,0 +1,17 @@
+import logging
+from unittest.mock import patch
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def log_file(tmp_path):
+    """Every test logs to its own temp file, never to the real user log folder."""
+    path = tmp_path / "errors.log"
+    logger = logging.getLogger("domainscope")
+    handlers_before = list(logger.handlers)
+    with patch("domainscope.cli.default_log_path", return_value=path):
+        yield path
+    for handler in logger.handlers[len(handlers_before):]:  # undo setup_logging() calls
+        handler.close()
+        logger.removeHandler(handler)

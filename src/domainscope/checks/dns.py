@@ -1,30 +1,18 @@
 from dataclasses import dataclass, field
 
-import dns.exception
 import dns.rdatatype
-import dns.resolver
 
 from domainscope.exceptions import (
     InvalidDomainError,
     InvalidRecordTypeError,
     DnsError,
     DnsNxDomainError,
-    DnsTimeoutError,
-    DnsNoNameserversError,
 )
 from domainscope.helpers.findings import Finding, Severity
+from domainscope.helpers.resolver import DnsResolver, RecordSet
 from domainscope.helpers.target import Target, DomainTarget
 
 DEFAULT_TYPES = ("A", "AAAA", "CNAME", "MX", "NS", "TXT", "DS", "CAA")
-TIMEOUT_SECONDS = 5.0
-
-
-@dataclass(frozen=True)
-class RecordSet:
-    """Every record of one type for a name, e.g. all its A records."""
-    rtype: str
-    ttl: int
-    values: tuple[str, ...]
 
 
 @dataclass
@@ -47,8 +35,7 @@ class DnsCheck:
             raise InvalidDomainError(f"{target.host} is an IP address; DNS records belong "
                                      "to domain names (for reverse DNS use the ptr command)")
         self.target = target
-        self._resolver = dns.resolver.Resolver()  # the machine's own resolvers
-        self._resolver.lifetime = TIMEOUT_SECONDS
+        self._resolver = DnsResolver()
 
     def run(self, types: tuple[str, ...] = DEFAULT_TYPES) -> DnsResult:
         """Query each record type; one failed type never stops the others."""
@@ -57,7 +44,7 @@ class DnsCheck:
         for rdtype in rdtypes:
             rtype = dns.rdatatype.to_text(rdtype)
             try:
-                record_set = self._lookup(rdtype)
+                record_set = self._resolver.lookup(self.target.name, rdtype)
             except DnsNxDomainError as e:
                 # The name doesn't exist, so every other type would say the same.
                 result.error = e
@@ -83,24 +70,6 @@ class DnsCheck:
         if dns.rdatatype.is_metatype(rdtype):
             raise InvalidRecordTypeError(f"{rtype!r} is a query type, not a record type")
         return rdtype
-
-    def _lookup(self, rdtype: dns.rdatatype.RdataType) -> RecordSet | None:
-        """Query one type; None if the name exists but has no records of it."""
-        name = self.target.name
-        try:
-            answer = self._resolver.resolve(name, rdtype)
-        except dns.resolver.NoAnswer:
-            return None
-        except dns.resolver.NXDOMAIN as e:
-            raise DnsNxDomainError(f"{name} does not exist in DNS (NXDOMAIN)") from e
-        except dns.exception.Timeout as e:
-            raise DnsTimeoutError(f"no resolver answered within {TIMEOUT_SECONDS:g}s") from e
-        except dns.resolver.NoNameservers as e:
-            raise DnsNoNameserversError("every resolver failed (SERVFAIL or refused)") from e
-
-        rrset = answer.rrset
-        values = tuple(rdata.to_text() for rdata in rrset)  # dig-style text, e.g. "10 mx.example.com."
-        return RecordSet(dns.rdatatype.to_text(rdtype), rrset.ttl, values)
 
     def _nxdomain_finding(self) -> Finding:
         return Finding(

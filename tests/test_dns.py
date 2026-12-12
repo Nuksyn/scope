@@ -10,6 +10,7 @@ from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES, RecordSet
 from domainscope.exceptions import (
     InvalidDomainError,
     InvalidRecordTypeError,
+    DnsError,
     DnsNxDomainError,
     DnsTimeoutError,
     DnsNoNameserversError,
@@ -80,6 +81,7 @@ def test_nxdomain_stops_and_adds_critical_finding(mock_resolver):
 @pytest.mark.parametrize("dns_error, our_error", [
     (dns.resolver.LifetimeTimeout(timeout=5.0, errors={}), DnsTimeoutError),
     (dns.resolver.NoNameservers(), DnsNoNameserversError),
+    (dns.resolver.YXDOMAIN(), DnsError),  # any other dnspython error -> our base DnsError
 ])
 @patch("dns.resolver.Resolver")
 def test_one_failed_type_does_not_stop_the_others(mock_resolver, dns_error, our_error):

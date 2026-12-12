@@ -6,6 +6,7 @@ import typer
 from domainscope.checks.dns import DnsCheck, DEFAULT_TYPES
 from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError
 from domainscope.helpers.findings import Severity
+from domainscope.helpers.log import default_log_path, setup_logging, size_warning
 from domainscope.helpers.printer import Printer
 from domainscope.render.dns import render_dns
 
@@ -25,6 +26,11 @@ def main(
         help="Show the version and exit.")):
     """Domain Scoping Tool, offering a variety of utilities helping
     the system administrator or hosting engineer/technician"""
+    log_path = default_log_path()
+    setup_logging(log_path)
+    warning = size_warning(log_path)
+    if warning:
+        typer.echo(warning, err=True)  # stderr, so it never mixes into the command's output
 
 
 

@@ -12,6 +12,7 @@ dependencies = [
     "rich",
     "idna",
     "dnspython",
+    "platformdirs",
 ]
 
 [project.optional-dependencies]
