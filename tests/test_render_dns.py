@@ -1,0 +1,66 @@
+from domainscope.checks.dns import DnsResult, RecordSet
+from domainscope.exceptions import DnsNxDomainError, DnsTimeoutError
+from domainscope.helpers.findings import Finding, Severity
+from domainscope.helpers.printer import Printer, HEADER_LEAD
+from domainscope.helpers.target import DomainTarget
+from domainscope.render.dns import render_dns
+
+TARGET = DomainTarget("example.com")
+A_RECORDS = RecordSet("A", 300, ("192.0.2.1", "192.0.2.2"))
+MX_RECORDS = RecordSet("MX", 3600, ("10 mail.example.com.",))
+TIMEOUT_FINDING = Finding(Severity.WARNING, "DNS_LOOKUP_FAILED", "Some lookups failed")
+
+
+def render(capsys, result, **options):
+    """Render a result and return the printed lines, without Rich's trailing padding."""
+    render_dns(result, Printer(), **options)
+    return [line.rstrip() for line in capsys.readouterr().out.splitlines()]
+
+
+def test_one_row_per_value(capsys):
+    lines = render(capsys, DnsResult(TARGET, records=[A_RECORDS, MX_RECORDS]))
+
+    assert lines[0].startswith(HEADER_LEAD + "DNS Records")
+    assert lines[1:4] == [
+        " A  :: 192.0.2.1",
+        " A  :: 192.0.2.2",
+        " MX :: 10 mail.example.com.",
+    ]
+
+
+def test_ttl_only_with_verbose(capsys):
+    lines = render(capsys, DnsResult(TARGET, records=[MX_RECORDS]), verbosity=1)
+    assert lines[1] == " MX :: 10 mail.example.com.  (TTL 3600s)"
+
+
+def test_failed_type_gets_fail_marker_after_findings(capsys):
+    result = DnsResult(TARGET, records=[A_RECORDS],
+                       failed={"MX": DnsTimeoutError("no resolver answered")},
+                       findings=[TIMEOUT_FINDING])
+    lines = render(capsys, result)
+
+    assert lines[0].startswith(HEADER_LEAD + "Findings")
+    assert lines[1] == "[!] DNS_LOOKUP_FAILED :: Some lookups failed"
+    assert "[x] MX :: no resolver answered" in lines
+
+
+def test_no_findings_flag_hides_findings(capsys):
+    result = DnsResult(TARGET, records=[A_RECORDS], findings=[TIMEOUT_FINDING])
+    lines = render(capsys, result, show_findings=False)
+
+    assert not any("Findings" in line for line in lines)
+    assert lines[0].startswith(HEADER_LEAD + "DNS Records")
+
+
+def test_nxdomain_prints_only_findings(capsys):
+    finding = Finding(Severity.CRITICAL, "DNS_NXDOMAIN", "does not exist")
+    result = DnsResult(TARGET, error=DnsNxDomainError("NXDOMAIN"), findings=[finding])
+    lines = render(capsys, result)
+
+    assert lines[1] == "[x] DNS_NXDOMAIN :: does not exist"
+    assert not any("DNS Records" in line for line in lines)
+
+
+def test_no_records_at_all(capsys):
+    lines = render(capsys, DnsResult(TARGET))
+    assert lines[1] == "[-] Records :: none found"
