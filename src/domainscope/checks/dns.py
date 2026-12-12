@@ -11,6 +11,7 @@ from domainscope.exceptions import (
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.resolver import DnsResolver, RecordSet
 from domainscope.helpers.target import Target, DomainTarget
+from domainscope.helpers.trace import DnsTracer, TraceStep
 
 DEFAULT_TYPES = ("A", "AAAA", "CNAME", "MX", "NS", "TXT", "DS", "CAA")
 
@@ -20,6 +21,7 @@ class DnsResult:
     """What DnsCheck.run() found. Types with no records are simply absent."""
     target: DomainTarget
     records: list[RecordSet] = field(default_factory=list)
+    trace: tuple[TraceStep, ...] = ()  # --trace: every server asked, root first
     failed: dict[str, DnsError] = field(default_factory=dict)  # rtype -> why it failed
     findings: list[Finding] = field(default_factory=list)
     error: DnsError | None = None  # set when the whole lookup is pointless (NXDOMAIN)
@@ -58,6 +60,20 @@ class DnsCheck:
 
         if result.failed:
             result.findings.append(self._failed_finding(result.failed))
+        return result
+
+    def trace(self, rtype: str = "A") -> DnsResult:
+        """Resolve one type step by step from the root servers (like dig +trace)."""
+        rdtype = self._to_rdtype(rtype)
+        result = DnsResult(self.target)
+        try:
+            result.trace = tuple(DnsTracer(self._resolver).trace(self.target.name, rdtype))
+        except DnsError as e:
+            result.error = e
+            result.findings.append(Finding(Severity.WARNING, "DNS_TRACE_FAILED", f"The trace stopped: {e}"))
+            return result
+        if result.trace[-1].rcode == "NXDOMAIN":
+            result.findings.append(self._nxdomain_finding())
         return result
 
     @staticmethod

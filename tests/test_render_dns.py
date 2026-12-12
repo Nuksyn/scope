@@ -3,6 +3,7 @@ from domainscope.exceptions import DnsNxDomainError, DnsTimeoutError
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.printer import Printer, HEADER_LEAD
 from domainscope.helpers.target import DomainTarget
+from domainscope.helpers.trace import TraceStep
 from domainscope.render.dns import render_dns
 
 TARGET = DomainTarget("example.com")
@@ -64,3 +65,25 @@ def test_nxdomain_prints_only_findings(capsys):
 def test_no_records_at_all(capsys):
     lines = render(capsys, DnsResult(TARGET))
     assert lines[1] == "[-] Records :: none found"
+
+
+TRACE = (
+    TraceStep(".", "a.root.test.", "192.0.2.1", 20, "NOERROR", referral="com.", nameservers=("a.gtld.test.",)),
+    TraceStep("com.", "a.gtld.test.", "192.0.2.10", 30, "NOERROR", answer=("A 192.0.2.80",)),
+)
+
+
+def test_trace_one_row_per_server(capsys):
+    lines = render(capsys, DnsResult(TARGET, trace=TRACE))
+    assert lines[0].startswith(HEADER_LEAD + "DNS Trace")
+    assert "    .    :: a.root.test. (192.0.2.1), 20 ms -> com. (1 nameservers)" in lines
+    assert "[+] com. :: a.gtld.test. (192.0.2.10), 30 ms: answer" in lines
+    assert "    A    :: 192.0.2.80" in lines
+    assert not any("a.gtld.test." == line.split(":: ")[-1] for line in lines)  # nameserver list only with -v
+
+
+def test_trace_verbose_lists_nameservers_and_no_record(capsys):
+    no_record = TraceStep("com.", "a.gtld.test.", "192.0.2.10", 30, "NOERROR")
+    lines = render(capsys, DnsResult(TARGET, trace=(TRACE[0], no_record)), verbosity=1)
+    assert "         :: a.gtld.test." in lines
+    assert "[-] com. :: a.gtld.test. (192.0.2.10), 30 ms: NOERROR, no such record" in lines

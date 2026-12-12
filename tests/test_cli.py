@@ -6,6 +6,7 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
+from domainscope.checks.dns import DnsResult
 from domainscope.checks.email import EmailResult
 from domainscope.checks.recon import ReconResult
 from domainscope.checks.ssl import Handshake
@@ -251,3 +252,10 @@ def test_user_agent_from_config(config_file):
     with patch("domainscope.checks.http.make_client", lambda: make_client(fake_network)):
         runner.invoke(app, ["http", "example.com"])
     assert seen[0].headers["User-Agent"] == "Mozilla/5.0 (test)"
+
+
+def test_dns_trace_uses_first_type():
+    with patch("domainscope.cli.DnsCheck.trace") as mock_trace:
+        mock_trace.return_value = DnsResult(TARGET)
+        runner.invoke(app, ["dns", "example.com", "--trace", "-t", "MX", "-t", "TXT"])
+    mock_trace.assert_called_once_with("MX")

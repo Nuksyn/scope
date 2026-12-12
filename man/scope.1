@@ -76,6 +76,15 @@ unregistered: check
 .BR \-t ", " \-\-type " \fITYPE\fR"
 Query this record type instead (repeatable), e.g.
 .BR "\-t MX \-t TXT" .
+.TP
+.B \-\-trace
+Resolve step by step from the root servers, like
+.BR "dig +trace" :
+one row per server asked (zone, server, time, referral or answer). Traces the first
+.B \-\-type
+(default A);
+.B \-v
+lists each referral's nameservers.
 .SS ptr \fIip\fR
 Reverse DNS name of an IPv4 or IPv6 address. A missing PTR is information only.
 .SS whois \fItarget\fR

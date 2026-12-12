@@ -7,6 +7,9 @@ def render_dns(result: DnsResult, printer: Printer,
                verbosity: int = 0, show_findings: bool = True) -> None:
     """Print a DnsResult: findings first, then one row per record value."""
     render_findings(printer, result.findings, show_findings)
+    if result.trace:
+        _render_trace(result, printer, verbosity)
+        return
     if result.error is not None:
         return  # e.g. NXDOMAIN: the finding already explains it, there are no records
 
@@ -19,3 +22,23 @@ def render_dns(result: DnsResult, printer: Printer,
             printer.line(rtype, str(error), status=Status.FAIL)
         if not result.records and not result.failed:
             printer.line("Records", "none found", status=Status.ABSENT)
+
+
+def _render_trace(result: DnsResult, printer: Printer, verbosity: int) -> None:
+    """One row per server asked (zone :: server, time, what it said); -v lists each referral's nameservers."""
+    with printer.section("DNS Trace"):
+        for step in result.trace:
+            asked = f"{step.server} ({step.ip}), {step.rtt_ms} ms"
+            if step.referral:
+                printer.line(step.zone, f"{asked} -> {step.referral} ({len(step.nameservers)} nameservers)")
+                if verbosity >= 1:
+                    for nameserver in step.nameservers:
+                        printer.line("", nameserver)
+            elif step.answer:
+                printer.line(step.zone, f"{asked}: answer", status=Status.OK)
+                for record in step.answer:
+                    rtype, _, value = record.partition(" ")
+                    printer.line(rtype, value)
+            else:
+                no_records = "NOERROR, no such record" if step.rcode == "NOERROR" else step.rcode
+                printer.line(step.zone, f"{asked}: {no_records}", status=Status.ABSENT)

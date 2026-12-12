@@ -89,13 +89,19 @@ def dns(
     domain: str = typer.Argument(..., help="Domain or URL to look up."),
     record_types: list[str] | None = typer.Option(
         None, "--type", "-t", help="Record type to query (repeatable). Default: the common types."),
+    trace: bool = typer.Option(False, "--trace",
+                               help="Resolve step by step from the root servers (the first --type, default A)."),
     verbose: int = VERBOSE,
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
 ):
     """Look up a domain's DNS records."""
     try:
-        result = DnsCheck(domain).run(tuple(record_types) if record_types else DEFAULT_TYPES)
+        check = DnsCheck(domain)
+        if trace:
+            result = check.trace(record_types[0] if record_types else "A")
+        else:
+            result = check.run(tuple(record_types) if record_types else DEFAULT_TYPES)
     except (InvalidTargetError, InvalidRecordTypeError) as e:
         raise typer.BadParameter(str(e))  # Typer prints it as a usage error, exit code 2
     _report(ctx.obj, result, render_dns, verbose, no_findings, as_json)
