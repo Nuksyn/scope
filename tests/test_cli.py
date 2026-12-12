@@ -11,6 +11,7 @@ from domainscope.checks.email import EmailResult
 from domainscope.checks.recon import ReconResult
 from domainscope.checks.ssl import Handshake
 from domainscope.cli import app
+from domainscope.helpers.config import Config
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.http import make_client
 from domainscope.helpers.target import DomainTarget
@@ -272,4 +273,21 @@ def test_deepscan_exit_code_counts_every_part(mock_run):
     mock_run.return_value = deep_result()
     result = runner.invoke(app, ["deepscan", "example.com", "--json"])
     assert result.exit_code == 1  # EMAIL_SPF_MISSING is a warning
-    assert set(json.loads(result.output)) >= {"recon", "dnssec", "propagation", "email"}
+    data = json.loads(result.output)
+    assert set(data) >= {"recon", "dnssec", "propagation", "email", "findings"}
+    assert "EMAIL_SPF_MISSING" in [finding["code"] for finding in data["findings"]]
+
+
+@patch("domainscope.cli.ConfigWizard")
+def test_config_saves_the_edited_settings(wizard, config_file):
+    wizard.return_value.run.return_value = Config(ssl_expiry_warn_days=7)
+    result = runner.invoke(app, ["config"])
+    assert result.exit_code == 0
+    assert Config.load(config_file) == Config(ssl_expiry_warn_days=7)
+
+
+@patch("domainscope.cli.ConfigWizard")
+def test_config_quit_writes_nothing(wizard, config_file):
+    wizard.return_value.run.return_value = None
+    assert "Nothing saved" in runner.invoke(app, ["config"]).output
+    assert not config_file.exists()

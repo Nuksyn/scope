@@ -205,6 +205,12 @@ propagation of A, MX and SOA
 a different SOA serial means a zone change not yet seen everywhere) and
 .BR email ,
 all in parallel, with one Findings section. Slower: allow several seconds.
+.SS config (no arguments)
+Edit the settings under
+.B FILES
+in an arrow\-key menu, then save them to
+.IR config.toml .
+Saving rewrites the whole file, so comments in it are lost.
 .SH EXIT STATUS
 .TP
 .B 0
@@ -219,7 +225,8 @@ Bad input (e.g. an IP where a domain is needed, an unknown record type) or a bro
 Paths are per user and per operating system; shown here for Linux.
 .TP
 .I ~/.config/domainscope/config.toml
-Optional settings (TOML):
+Optional settings (TOML), edited by hand or with
+.BR "scope config" :
 .RS
 .TP
 .B show_findings

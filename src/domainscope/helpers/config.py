@@ -1,5 +1,6 @@
 from dataclasses import dataclass, fields
 from pathlib import Path
+import json
 import tomllib
 
 import platformdirs
@@ -38,3 +39,18 @@ class Config:
             if type(value) is not expected:       # `is`, so 1 doesn't pass as a bool
                 raise ConfigError(f"{path}: {name} must be {expected.__name__}, got {value!r}")
         return cls(**data)
+
+    def save(self, path: Path) -> None:
+        """Write every setting to `path` as TOML (comments in an existing file are not kept)."""
+        lines = [f"{f.name} = {_toml_value(getattr(self, f.name))}" for f in fields(self)]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _toml_value(value) -> str:
+    """One flat setting as TOML. Strings: JSON's quoting and escapes are valid TOML basic strings."""
+    if isinstance(value, bool):  # before int: bool is a subclass of int
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    return json.dumps(value)

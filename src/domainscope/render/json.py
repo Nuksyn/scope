@@ -8,6 +8,8 @@ def render_json(result) -> str:
     """Any check result as JSON. Findings are always included (--no-findings is terminal-only)."""
     data = asdict(result)  # nested dataclasses (findings, records) become dicts too
     data["target"] = result.target.host
+    if "findings" not in data:  # a composite (deepscan) that only has them as a combined property
+        data["findings"] = [asdict(finding) for finding in result.findings]
     return json.dumps(data, default=_to_json, indent=2)
 
 

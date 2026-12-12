@@ -26,3 +26,10 @@ def test_bad_file_raises(tmp_path, text, message):
     path.write_text(text)
     with pytest.raises(ConfigError, match=re.escape(message)):
         Config.load(path)
+
+
+def test_save_round_trips(tmp_path):
+    path = tmp_path / "sub" / "config.toml"  # the folder doesn't exist yet
+    config = Config(show_findings=False, ssl_expiry_warn_days=7, user_agent='Odd "quoted" \\ agent')
+    config.save(path)
+    assert Config.load(path) == config

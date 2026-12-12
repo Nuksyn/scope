@@ -19,6 +19,7 @@ from domainscope.helpers.findings import Severity
 from domainscope.helpers.http import set_user_agent
 from domainscope.helpers.log import default_log_path, setup_logging, size_warning
 from domainscope.helpers.printer import Printer
+from domainscope.helpers.wizard import ConfigWizard
 from domainscope.helpers.target import Target, IPTarget
 from domainscope.render.deepscan import render_deepscan
 from domainscope.render.dns import render_dns
@@ -274,3 +275,15 @@ def deepscan(
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
     _report(ctx.obj, check.run(), render_deepscan, verbose, no_findings, as_json)
+
+
+@app.command()
+def config(ctx: typer.Context):
+    """Edit the settings in an arrow-key menu and save them to config.toml."""
+    path = default_config_path()
+    edited = ConfigWizard(ctx.obj).run()
+    if edited is None:
+        typer.echo("[*] Nothing saved.")
+        return
+    edited.save(path)
+    typer.echo(f"[+] Saved :: {path}")

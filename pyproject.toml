@@ -17,6 +17,7 @@ dependencies = [
     "cryptography",
     "certifi",
     "beautifulsoup4",
+    "questionary",
 ]
 
 [project.optional-dependencies]
