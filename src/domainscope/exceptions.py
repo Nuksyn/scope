@@ -36,3 +36,19 @@ class InvalidRecordTypeError(DomainScopeError):
 
 class ConfigError(DomainScopeError):
     """The config file can't be read: bad TOML, an unknown setting or a wrong value type."""
+
+
+class WhoisError(DomainScopeError):
+    """A registration lookup (RDAP or WHOIS) failed."""
+
+
+class WhoisNotFoundError(WhoisError):
+    """The registry has no record of this name (for a domain: not registered)."""
+
+
+class WhoisTimeoutError(WhoisError):
+    """The RDAP or WHOIS server didn't answer in time."""
+
+
+class RdapUnsupportedError(WhoisError):
+    """No RDAP server is listed for this TLD or IP range (classic WHOIS may still work)."""
