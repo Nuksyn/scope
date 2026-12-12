@@ -157,7 +157,7 @@ Prototype of the building blocks: `sandbox/rich_demos/printer_demo.py`.
 | data status (name TBD) | Shows the age of every local data source (GeoLite2, each cloud range list), with a refresh option. |
 | resolver identity (placement TBD) | See "Resolver identity" — own command or part of a self-diagnostics command. |
 
-Global flags: `--json` (machine-readable output, a separate render path), `-v`/`-vv`/`-vvv` and `--no-findings`. `scope --version` (an eager option on the `@app.callback()`), not a `version` command. The version is read from the installed package metadata (`importlib.metadata`), so `pyproject.toml` is the single source of truth.
+Shared flags, on every check command (after the command: `scope dns x -v`): `--json` (machine-readable output, a separate render path, always includes findings, same exit codes), `-v`/`-vv`/`-vvv` and `--no-findings`. `scope --version` (an eager option on the `@app.callback()`), not a `version` command. The version is read from the installed package metadata (`importlib.metadata`), so `pyproject.toml` is the single source of truth.
 
 ## Explicitly out of scope (decided during planning, don't reintroduce without asking)
 

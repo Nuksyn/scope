@@ -1,3 +1,4 @@
+import json
 from unittest.mock import patch
 
 import dns.resolver
@@ -81,3 +82,12 @@ def test_bad_config_exits_2(config_file):
 
     assert result.exit_code == 2
     assert "Config error" in result.output
+
+
+@patch("dns.resolver.Resolver")
+def test_json_output_keeps_findings_and_exit_code(mock_resolver):
+    mock_resolver.return_value.resolve.side_effect = dns.resolver.NXDOMAIN()
+    result = runner.invoke(app, ["dns", "nope.example", "--json", "--no-findings"])
+
+    assert result.exit_code == 1
+    assert json.loads(result.output)["findings"][0]["code"] == "DNS_NXDOMAIN"
