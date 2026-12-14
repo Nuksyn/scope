@@ -34,6 +34,7 @@ class Connection:
         """Connect; returns notes for the user (TLS version, whether the certificate is trusted)."""
         if not (self._tls or self._starttls):
             self._sock = self._plain()
+            self._sock.settimeout(None)  # the timeout is for connecting only; silence is the idle watchdog's job
             return []
         try:
             self._sock = self._secure(verify=True)
@@ -42,6 +43,7 @@ class Connection:
             # Still useful to talk to it (testing a server is the point): reconnect without checking, and say so.
             self._sock = self._secure(verify=False)
             trust = f"certificate NOT trusted: {e.verify_message}"
+        self._sock.settimeout(None)  # as above: a quiet server mustn't look like a closed one
         notes = [f"{self._sock.version()}, {trust}"]
         if self._starttls:
             notes.append("STARTTLS done (greeting and EHLO were sent for you): send EHLO again")

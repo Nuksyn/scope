@@ -74,6 +74,17 @@ def test_silence_closes_the_session():
     assert "No traffic for 0.3 s" in out.getvalue() and closed == [True]
 
 
+
+def test_quiet_server_outlasts_the_connect_timeout():
+    def slow_greeting(conn):
+        threading.Event().wait(0.5)  # longer than the 0.2 s connect timeout below
+        conn.sendall(b"220 late hello\r\n")
+    connection = Connection("127.0.0.1", local_server(slow_greeting), timeout=0.2)
+    connection.open()
+    assert connection.receive() == b"220 late hello\r\n"  # before the fix: b"" (looked like "server closed")
+    connection.close()
+
+
 def test_refused_port_is_a_connect_error():
     probe = socket.create_server(("127.0.0.1", 0))
     port = probe.getsockname()[1]
