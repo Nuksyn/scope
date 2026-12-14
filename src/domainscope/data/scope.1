@@ -14,7 +14,7 @@ scope \- domain and network diagnostics for hosting support (DNS, WHOIS, SSL, HT
 .I command
 .I target
 .RB [ \-v ...]
-.RB [ \-\-no\-findings ]
+.RB [ \-\-findings ]
 .RB [ \-\-json ]
 .SH DESCRIPTION
 .B scope
@@ -61,8 +61,9 @@ More detail; repeatable
 .RB ( \-vv ).
 Without it: findings and key facts only.
 .TP
-.B \-\-no\-findings
-Hide the Findings section for this run. Findings still decide the exit status.
+.B \-\-findings
+Show the Findings section: what is wrong and what it means. Hidden by default; findings still
+decide the exit status, and when problems are hidden one line says how many.
 .TP
 .B \-\-json
 Print the whole result as JSON, always including findings. Same exit status.
@@ -340,7 +341,9 @@ Optional settings (TOML), edited by hand or with
 .RS
 .TP
 .B show_findings
-show the Findings section (default true)
+always show the Findings section (default false; same as
+.B \-\-findings
+on every run)
 .TP
 .B domain_expiry_warn_days
 warn when a domain expires within this many days (default 30)
@@ -482,8 +485,8 @@ IMAP over TLS: type a1 CAPABILITY.
 Send an HTTP request by hand: GET / HTTP/1.1, Host: example.com, then an empty line.
 .SS Output and settings
 .TP
-.B scope recon example.com \-\-no\-findings
-Data only, without the Findings section.
+.B scope recon example.com \-\-findings
+With the Findings section: root causes first.
 .TP
 .B scope dns example.com \-\-json | python3 \-m json.tool
 DNS records as JSON for scripts, pretty-printed.

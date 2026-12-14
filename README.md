@@ -46,7 +46,7 @@ uv tool install "domainscope @ https://github.com/Nuksyn/scope/archive/master.ta
 | `scope config` | Edit settings in a menu |
 | `scope update` | Install the newest release |
 
-Every check takes `-v` (more detail), `--json` and `--no-findings`. Exit codes: `0` fine, `1` problems found, `2` bad input.
+Every check takes `-v` (more detail), `--json` and `--findings` (show what's wrong; hidden by default). Exit codes: `0` fine, `1` problems found, `2` bad input.
 
 Full reference with examples: `man scope`.
 

@@ -67,7 +67,7 @@ A dedicated shared module/package (e.g. `domainscope/helpers/`) for logic reused
   - a short code, e.g. `DNSSEC_BROKEN`;
   - a plain-language message: what's wrong and what it means.
 - The render layer prints **findings first and prominently**; raw data comes after.
-- Findings can be hidden: a `show_findings` setting in the TOML config (default `true`) sets the default, and a `--no-findings` flag overrides it for one run. Render layer only (checks always produce findings); `--json` always includes them.
+- Findings are **hidden by default** (decided by the user): `--findings` shows them for one run, `show_findings = true` in the TOML config always. Render layer only (checks always produce findings); `--json` always includes them; exit codes still count them, and when warnings/criticals are hidden `_report` prints one `[!] Findings :: N problem(s) found: add --findings to see them` line (`Printer.note`).
 - `recon` applies **correlation rules** across results to surface root causes. Examples:
   - domain on clientHold/serverHold, or expired/in redemption;
   - DNSSEC DS present but the zone is unsigned, or keys mismatched;
@@ -131,7 +131,7 @@ Prototype of the building blocks: `sandbox/rich_demos/printer_demo.py`.
 
 Man page: `src/domainscope/data/scope.1` (hand-written roff, shipped inside the package; `install.sh` copies it to `~/.local/share/man/man1/`, so `man scope` works; in the repo view it with `man ./src/domainscope/data/scope.1`). Its EXAMPLES section has one example per common task, grouped by area. `tests/test_manpage.py` fails when a command or port preset is missing from it, so update it with every new command/preset.
 
-Shared flags, on every check command (after the command: `scope dns x -v`): `--json` (machine-readable output, a separate render path, always includes findings, same exit codes), `-v`/`-vv`/`-vvv` and `--no-findings`. `scope --version` (an eager option on the `@app.callback()`), not a `version` command. The version is read from the installed package metadata (`importlib.metadata`), so `pyproject.toml` is the single source of truth.
+Shared flags, on every check command (after the command: `scope dns x -v`): `--json` (machine-readable output, a separate render path, always includes findings, same exit codes), `-v`/`-vv`/`-vvv` and `--findings`. `scope --version` (an eager option on the `@app.callback()`), not a `version` command. The version is read from the installed package metadata (`importlib.metadata`), so `pyproject.toml` is the single source of truth.
 
 ## Explicitly out of scope (decided during planning, don't reintroduce without asking)
 

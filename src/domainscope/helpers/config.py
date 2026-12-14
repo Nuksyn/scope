@@ -16,7 +16,7 @@ def default_config_path() -> Path:
 @dataclass(frozen=True)
 class Config:
     """User settings. Every field's default is used when the file (or the setting) is missing."""
-    show_findings: bool = True
+    show_findings: bool = False
     domain_expiry_warn_days: int = 30  # whois warns when the domain expires sooner than this
     ssl_expiry_warn_days: int = 14     # ssl warns when the certificate expires sooner than this
     user_agent: str = ""               # HTTP User-Agent; empty = DomainScope/<version>
