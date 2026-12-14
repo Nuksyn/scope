@@ -39,10 +39,13 @@ app = typer.Typer(invoke_without_command=True)  # plain `scope` reaches main(), 
 
 # A magnifying glass, shown above the help when `scope` runs without a command.
 LOGO = r"""
-  .-.
- (   )   Domain Scope {version}
-  `-'\   DNS, SSL, HTTP, WHOIS, ports
-      \
+  _____  _____ ____  _____  ______
+ / ____|/ ____/ __ \|  __ \|  ____|
+| (___ | |   | |  | | |__) | |__
+ \___ \| |   | |  | |  ___/|  __|
+ ____) | |___| |__| | |    | |____
+|_____/ \_____\____/|_|    |______|
+      reconnaissance tool  v{version}
 """
 
 

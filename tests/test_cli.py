@@ -431,4 +431,4 @@ def test_http_headers_skips_page_checks_and_extras():
 def test_plain_scope_shows_logo_and_help():
     result = runner.invoke(app, [])
     assert result.exit_code == 0
-    assert "Domain Scope" in result.output and "(   )" in result.output and "dns" in result.output
+    assert "reconnaissance tool" in result.output and "|_____/" in result.output and "dns" in result.output
