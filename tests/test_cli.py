@@ -426,3 +426,9 @@ def test_http_headers_skips_page_checks_and_extras():
         runner.invoke(app, ["http", "example.com", "--headers"])
     assert check.call_args.kwargs["page_checks"] is False
     assert runner.invoke(app, ["http", "example.com", "--headers", "--redirects"]).exit_code == 2
+
+
+def test_plain_scope_shows_logo_and_help():
+    result = runner.invoke(app, [])
+    assert result.exit_code == 0
+    assert "Domain Scope" in result.output and "(   )" in result.output and "dns" in result.output

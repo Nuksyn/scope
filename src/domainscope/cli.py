@@ -35,7 +35,15 @@ from domainscope.render.recon import render_recon
 from domainscope.render.ssl import render_ssl
 from domainscope.render.whois import render_domain_whois, render_ip_whois
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(invoke_without_command=True)  # plain `scope` reaches main(), which shows the logo + help
+
+# A magnifying glass, shown above the help when `scope` runs without a command.
+LOGO = r"""
+  .-.
+ (   )   Domain Scope {version}
+  `-'\   DNS, SSL, HTTP, WHOIS, ports
+      \
+"""
 
 
 def _version_callback(value: bool):
@@ -52,6 +60,10 @@ def main(
         help="Show the version and exit.")):
     """Domain Scoping Tool, offering a variety of utilities helping
     the system administrator or hosting engineer/technician"""
+    if ctx.invoked_subcommand is None:
+        typer.secho(LOGO.format(version=version("domainscope")), fg=typer.colors.GREEN)
+        typer.echo(ctx.get_help())
+        raise typer.Exit()
     log_path = default_log_path()
     setup_logging(log_path)
     warning = size_warning(log_path)
