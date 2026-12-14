@@ -11,6 +11,7 @@ import pytest
 from domainscope.checks.dns import DnsCheck
 from domainscope.exceptions import DnsError
 from domainscope.helpers.dnssec import DnssecChain, SECURE, INSECURE, BOGUS
+from tests.test_dns import fake_resolve
 from domainscope.helpers.trace import TraceStep
 
 STEPS = [TraceStep(".", "root.test.", "192.0.2.1", 1, "NOERROR", referral="com."),
@@ -103,3 +104,15 @@ def test_unreachable_server_is_a_failed_check():
             patch("dns.query.udp_with_fallback", side_effect=OSError("network unreachable")):
         result = DnsCheck("example.com").dnssec()
     assert [f.code for f in result.findings] == ["DNSSEC_CHECK_FAILED"] and isinstance(result.error, DnsError)
+
+
+def test_run_with_dnssec_keeps_records_and_adds_the_chain():
+    zones, answer = world(wrong_ds="example.com.")
+    with patch("domainscope.helpers.dnssec.ROOT_ANCHORS", zones["."].ds), \
+            patch("dns.query.udp_with_fallback", side_effect=answer), \
+            patch("domainscope.checks.dns.DnsTracer", lambda resolver: FakeTracer()), \
+            patch("dns.resolver.Resolver") as mock_resolver:
+        mock_resolver.return_value.resolve.side_effect = fake_resolve
+        result = DnsCheck("www.example.com").run(("A",), dnssec=True)
+    assert result.records[0].rtype == "A" and result.error is None  # a broken chain doesn't hide the records
+    assert result.dnssec[-1].status == BOGUS and [f.code for f in result.findings] == ["DNSSEC_BROKEN"]

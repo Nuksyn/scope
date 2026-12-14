@@ -63,8 +63,8 @@ class DnsCheck:
         self.nameserver = nameserver
         self._resolver = DnsResolver(nameserver)
 
-    def run(self, types: tuple[str, ...] = DEFAULT_TYPES) -> DnsResult:
-        """Query each record type; one failed type never stops the others."""
+    def run(self, types: tuple[str, ...] = DEFAULT_TYPES, dnssec: bool = False) -> DnsResult:
+        """Query each record type; one failed type never stops the others. dnssec: also check the chain of trust."""
         rdtypes = [self._to_rdtype(rtype) for rtype in types]  # bad input fails before any query
         result = DnsResult(self.target, resolver=self.nameserver)
         for rdtype in rdtypes:
@@ -84,6 +84,10 @@ class DnsCheck:
 
         if result.failed:
             result.findings.append(self._failed_finding(result.failed))
+        if dnssec and result.error is None:  # a name that doesn't exist has no chain to check
+            chain = self.dnssec()
+            result.dnssec = chain.dnssec
+            result.findings += chain.findings
         return result
 
     def trace(self, rtype: str = "A") -> DnsResult:

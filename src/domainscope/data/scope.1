@@ -68,17 +68,21 @@ Hide the Findings section for this run. Findings still decide the exit status.
 Print the whole result as JSON, always including findings. Same exit status.
 .SH COMMANDS
 .SS dns \fIdomain\fR
-DNS records, shown dig\-style. By default A, AAAA, CNAME, MX, NS, TXT, DS and CAA; types with no
-records are left out. NXDOMAIN means the name does not exist in DNS, not that the domain is
+DNS records, shown dig\-style. By default A, AAAA, CNAME, MX, NS, TXT, DS and CAA, followed by the
+DNSSEC chain (as with
+.BR \-\-dnssec );
+types with no records are left out. NXDOMAIN means the name does not exist in DNS, not that the domain is
 unregistered: check
 .BR whois .
 .TP
 .BR \-t ", " \-\-type " \fITYPE\fR"
-Query these record types instead: a comma list or repeated, e.g.
+Query these record types instead (no DNSSEC chain then): words after the option, a comma list or
+repeated, e.g.
+.BR "\-t ns a mx" ,
 .B \-t ns,a
 or
 .BR "\-t MX \-t TXT" .
-Case doesn't matter.
+Case doesn't matter; repeats are dropped.
 .TP
 .B \-\-trace
 Resolve step by step from the root servers, like
@@ -356,6 +360,12 @@ Everything recon does, plus DNSSEC and propagation. Takes several seconds.
 .B scope recon https://www.example.com/shop/cart
 Any URL works: protocol, path and port are stripped.
 .SS DNS
+.TP
+.B scope dns example.com
+The common records and the DNSSEC chain.
+.TP
+.B scope dns example.com \-t ns a mx
+Only NS, A and MX records.
 .TP
 .B scope dns example.com \-t mx,txt
 Only MX and TXT records.

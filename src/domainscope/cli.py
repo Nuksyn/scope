@@ -104,8 +104,10 @@ def _report(config: Config, result, render, verbose: int, no_findings: bool, as_
 def dns(
     ctx: typer.Context,
     domain: str = typer.Argument(..., help="Domain or URL to look up."),
+    more_types: list[str] | None = typer.Argument(None, help="More record types, e.g. -t ns a mx.", show_default=False),
     record_types: list[str] | None = typer.Option(
-        None, "--type", "-t", help="Record types to query: -t ns,a or -t NS -t A. Default: the common types."),
+        None, "--type", "-t",
+        help="Record types to query: -t ns a mx, -t ns,a or -t NS -t A. Default: the common types + DNSSEC."),
     trace: bool = typer.Option(False, "--trace",
                                help="Resolve step by step from the root servers (the first --type, default A)."),
     propagation: bool = typer.Option(False, "--propagation",
@@ -117,9 +119,12 @@ def dns(
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
 ):
-    """Look up a domain's DNS records."""
-    if record_types:  # "-t ns,a" is the same as "-t ns -t a"
-        record_types = [part.strip() for value in record_types for part in value.split(",") if part.strip()]
+    """Look up a domain's DNS records (and, with no --type, the DNSSEC chain of trust)."""
+    # "-t ns a", "-t ns,a" and "-t ns -t a" all mean the same: the words after the
+    # option land in more_types. dict.fromkeys drops repeats but keeps the given order.
+    words = [part.strip().upper() for value in (record_types or []) + (more_types or [])
+             for part in value.split(",")]
+    record_types = list(dict.fromkeys(word for word in words if word))
     try:
         modes = trace + propagation + dnssec  # bools add up as 0/1
         if modes > 1:
@@ -134,7 +139,7 @@ def dns(
         elif propagation:
             result = check.propagation(tuple(record_types) if record_types else ("A",))
         else:
-            result = check.run(tuple(record_types) if record_types else DEFAULT_TYPES)
+            result = check.run(tuple(record_types) if record_types else DEFAULT_TYPES, dnssec=not record_types)
     except (InvalidTargetError, InvalidRecordTypeError) as e:
         raise typer.BadParameter(str(e))  # Typer prints it as a usage error, exit code 2
     _report(ctx.obj, result, render_dns, verbose, no_findings, as_json)

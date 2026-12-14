@@ -36,7 +36,7 @@ uv tool install "domainscope @ https://github.com/Nuksyn/scope/archive/master.ta
 |---|---|
 | `scope recon <domain>` | Quick overall check: whois + dns + ssl + http, root causes first |
 | `scope deepscan <domain>` | recon plus DNSSEC and propagation |
-| `scope dns <domain>` | Records (`-t` any type), `--trace`, `--propagation`, `--dnssec`, `--resolver` |
+| `scope dns <domain>` | Records + DNSSEC chain (`-t ns a mx` for chosen types), `--trace`, `--propagation`, `--dnssec`, `--resolver` |
 | `scope whois <domain or IP>` | Registrar, expiry, registry statuses; network owner for an IP |
 | `scope ssl <domain>` | Trust, expiry, names covered; `--port` (STARTTLS on 25/587), `--ip` |
 | `scope http <domain>` | Redirect chain, timings, headers, cache, mixed content, broken images; `--redirects`, `--cache-test`, `--cloaking`, `--ip` |

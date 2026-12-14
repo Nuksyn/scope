@@ -13,12 +13,16 @@ def render_dns(result: DnsResult, printer: Printer,
     if result.propagation:
         _render_propagation(result, printer)
         return
-    if result.dnssec:
-        _render_dnssec(result, printer, verbosity)
-        return
     if result.error is not None:
         return  # e.g. NXDOMAIN: the finding already explains it, there are no records
+    if result.records or result.failed or not result.dnssec:  # --dnssec alone has no records to show
+        _render_records(result, printer, verbosity)
+    if result.dnssec:
+        _render_dnssec(result, printer, verbosity)
 
+
+def _render_records(result: DnsResult, printer: Printer, verbosity: int) -> None:
+    """One row per record value; failed types get [x]."""
     with printer.section("DNS Records"):
         if result.resolver:
             printer.line("Resolver", result.resolver, status=Status.INFO)

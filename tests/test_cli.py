@@ -395,10 +395,22 @@ def test_connect_failure_exits_1(connection):
     assert connection.call_args.args[:2] == ("example.com", 25)  # a URL is reduced to its host
 
 
+@pytest.mark.parametrize("args", [
+    ["-t", "ns, a", "-t", "MX"],   # comma list + repeated option
+    ["-t", "ns", "a", "mx"],       # words after -t
+    ["-t", "ns,a", "NS", "mx", "A"],  # repeats dropped, first order kept
+])
 @patch("domainscope.cli.DnsCheck")
-def test_dns_types_as_a_comma_list(check):
-    runner.invoke(app, ["dns", "example.com", "-t", "ns, a", "-t", "MX"])
-    assert check.return_value.run.call_args.args[0] == ("ns", "a", "MX")
+def test_dns_types(check, args):
+    runner.invoke(app, ["dns", "example.com", *args])
+    assert check.return_value.run.call_args.args == (("NS", "A", "MX"),)
+    assert check.return_value.run.call_args.kwargs == {"dnssec": False}  # chosen types: no DNSSEC
+
+
+@patch("domainscope.cli.DnsCheck")
+def test_dns_default_includes_dnssec(check):
+    runner.invoke(app, ["dns", "example.com"])
+    assert check.return_value.run.call_args.kwargs == {"dnssec": True}
 
 
 def test_http_headers_skips_page_checks_and_extras():
