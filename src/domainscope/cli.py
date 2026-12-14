@@ -16,7 +16,7 @@ from domainscope.checks.ssl import SslCheck
 from domainscope.checks.whois import DomainWhoisCheck, IpWhoisCheck
 from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, ConfigError, ConnectError
 from domainscope.helpers.config import Config, default_config_path
-from domainscope.helpers.connect import Connection, run_session, TLS_PORTS
+from domainscope.helpers.connect import Connection, run_session, TLS_PORTS, CONNECT_TIMEOUT_SECONDS, IDLE_SECONDS
 from domainscope.helpers.findings import Severity
 from domainscope.helpers.http import set_user_agent
 from domainscope.helpers.log import default_log_path, setup_logging, size_warning
@@ -350,6 +350,9 @@ def connect(
     port: int = typer.Argument(..., min=1, max=65535, help="TCP port, e.g. 25, 110, 143, 80."),
     tls: bool = typer.Option(False, "--tls", help="Start with TLS, like openssl s_client (465, 993, 995, 443)."),
     starttls: bool = typer.Option(False, "--starttls", help="SMTP: greeting, EHLO and STARTTLS, then TLS (25, 587)."),
+    timeout: float = typer.Option(CONNECT_TIMEOUT_SECONDS, "--timeout", min=0.1,
+                                  help="Seconds to try connecting. An open session closes after "
+                                       f"{IDLE_SECONDS:g} s with no traffic."),
 ):
     """Open a TCP connection and type to it, like telnet (with --tls / --starttls: like openssl s_client)."""
     if tls and starttls:
@@ -358,7 +361,7 @@ def connect(
         host = Target.parse(target).host
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
-    connection = Connection(host, port, tls=tls, starttls=starttls)
+    connection = Connection(host, port, tls=tls, starttls=starttls, timeout=timeout)
     try:
         notes = connection.open()
     except ConnectError as e:

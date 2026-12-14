@@ -59,6 +59,21 @@ def test_input_ending_first_closes_quietly(monkeypatch):
     assert "server closed" not in text and closed == []
 
 
+def test_silence_closes_the_session():
+    def silent(conn):
+        conn.recv(100)  # says nothing, waits until the client closes
+    connection = Connection("127.0.0.1", local_server(silent))
+    connection.open()
+    out, closed, stop = StringIO(), [], threading.Event()
+
+    def user_typing_nothing():  # like a terminal where nobody types: blocks until the session ends
+        stop.wait(5)
+        yield from ()
+    run_session(connection, user_typing_nothing(), out, on_close=lambda: (closed.append(True), stop.set()),
+                idle_seconds=0.3)
+    assert "No traffic for 0.3 s" in out.getvalue() and closed == [True]
+
+
 def test_refused_port_is_a_connect_error():
     probe = socket.create_server(("127.0.0.1", 0))
     port = probe.getsockname()[1]

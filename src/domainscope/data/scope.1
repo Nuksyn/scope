@@ -297,6 +297,10 @@ says why.
 .TP
 .B \-\-starttls
 SMTP (25, 587): the greeting, EHLO and STARTTLS are done for you, then TLS starts; send EHLO again.
+.TP
+.BR \-\-timeout " \fISECONDS\fR"
+How long to try connecting (default 5). An open session closes by itself after 60 seconds with
+no traffic in either direction.
 .SS update (no arguments)
 Install the newest release from GitHub (tags named v\fIX.Y.Z\fR) with uv, for copies installed with
 .IR install.sh .
