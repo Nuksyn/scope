@@ -18,7 +18,7 @@ from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, C
 from domainscope.helpers.config import Config, default_config_path
 from domainscope.helpers.connect import Connection, run_session, TLS_PORTS, CONNECT_TIMEOUT_SECONDS, IDLE_SECONDS
 from domainscope.helpers.findings import Severity
-from domainscope.helpers.http import set_user_agent
+from domainscope.helpers.http import set_user_agent, set_timeout, TIMEOUT_SECONDS
 from domainscope.helpers.log import default_log_path, setup_logging, size_warning
 from domainscope.helpers.printer import Printer
 from domainscope.helpers.resolver import nameserver_for
@@ -27,7 +27,7 @@ from domainscope.helpers.wizard import ConfigWizard
 from domainscope.helpers.target import Target, IPTarget
 from domainscope.render.deepscan import render_deepscan
 from domainscope.render.dns import render_dns
-from domainscope.render.http import render_http, render_http_headers
+from domainscope.render.http import render_http, render_http_headers, render_http_status
 from domainscope.render.json import render_json
 from domainscope.render.port import render_port
 from domainscope.render.ptr import render_ptr
@@ -215,8 +215,11 @@ def http(
                                     help="Request the final page 10 more times and count how many came from a cache."),
     headers_only: bool = typer.Option(False, "--headers",
                                       help="Only the status line and all headers of each response, like curl -sIL."),
+    status_only: bool = typer.Option(False, "--status-code",
+                                     help="Only the status code and URL of each response (every redirect)."),
     agent: str | None = typer.Option(None, "--user-agent", "-A",
                                      help="User-Agent for this run (overrides the user_agent setting), like curl -A."),
+    timeout: float = typer.Option(TIMEOUT_SECONDS, "--timeout", min=0.1, help="Seconds to wait for each request."),
     verbose: int = VERBOSE,
     no_findings: bool = NO_FINDINGS,
     as_json: bool = JSON,
@@ -224,14 +227,19 @@ def http(
     """Fetch https://<target>/ and show every redirect, its timing and the final headers."""
     if agent:
         set_user_agent(agent)  # --cloaking still sends its own visitor User-Agents
-    if headers_only and (cloaking or cache_test or redirects):
-        raise typer.BadParameter("--headers shows headers only: not with --cloaking, --cache-test or --redirects")
+    set_timeout(timeout)
+    if headers_only and status_only:
+        raise typer.BadParameter("use either --headers or --status-code")
+    if (headers_only or status_only) and (cloaking or cache_test or redirects):
+        raise typer.BadParameter("--headers and --status-code show only that: not with --cloaking, "
+                                 "--cache-test or --redirects")
     try:
         check = HttpCheck(target, ip=_pin_ip(ip), cloaking=cloaking, cache_test=cache_test, redirects=redirects,
-                          page_checks=not headers_only)
+                          page_checks=not (headers_only or status_only))
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
-    _report(ctx.obj, check.run(), render_http_headers if headers_only else render_http, verbose, no_findings, as_json)
+    render = render_http_headers if headers_only else render_http_status if status_only else render_http
+    _report(ctx.obj, check.run(), render, verbose, no_findings, as_json)
 
 
 def _pin_ip(value: str | None):

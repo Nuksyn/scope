@@ -151,9 +151,10 @@ DNS moves).
 .SS http \fItarget\fR
 Fetches
 .BI https:// target /
-and follows every redirect itself: status and time to first byte per hop, key headers
+and follows every redirect itself: status and time to first byte per hop, then every header of
+the final response
 .RB ( \-v :
-all). A Cache section shows the final response's cache headers: a cache or CDN's status
+of every response). A Cache section shows the final response's cache headers: a cache or CDN's status
 (e.g. X\-Proxy\-Cache, X\-Cache, CF\-Cache\-Status) marked
 .B [+]
 for HIT and
@@ -190,6 +191,13 @@ The User-Agent for this run, like
 overrides the
 .B user_agent
 setting.
+.TP
+.BR \-\-timeout " \fISECONDS\fR"
+How long to wait for each request (default 10).
+.TP
+.B \-\-status\-code
+Only the status code, reason and URL of every response (each redirect hop too); no headers,
+cache or page checks.
 .TP
 .B \-\-headers
 Only the status line and all headers of every response (each redirect hop too), like

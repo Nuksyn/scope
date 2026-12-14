@@ -5,14 +5,12 @@ from domainscope.checks.http import (
 from domainscope.helpers.printer import Printer, Status
 from domainscope.render.findings import render_findings
 
-# Shown without -v: the headers that answer "who serves this?" (cache headers get their own section)
-KEY_HEADERS = ("server", "content-type", "via", "x-powered-by")
 CACHE_HEADERS = CACHE_STATUS_HEADERS + CACHE_POLICY_HEADERS
 
 
 def render_http(result: HttpResult, printer: Printer,
                 verbosity: int = 0, show_findings: bool = True) -> None:
-    """Print an HttpResult: findings, the redirect chain, then the final response's headers."""
+    """Print an HttpResult: findings, the redirect chain, then the final response's headers (-v: every hop's)."""
     render_findings(printer, result.findings, show_findings)
     if not result.hops:
         return  # the first request already failed: the finding says why
@@ -25,12 +23,9 @@ def render_http(result: HttpResult, printer: Printer,
         if result.pinned_ip:
             printer.line("Pinned IP", result.pinned_ip)
 
-    final = result.hops[-1]
-    headers = [(name, value) for name, value in final.headers if verbosity >= 1 or name.lower() in KEY_HEADERS]
-    if headers:
-        with printer.section("Response Headers"):
-            for name, value in headers:
-                printer.line(name, value)
+    if not result.cache_test:  # the cache test shows the cache headers instead
+        first = 0 if verbosity >= 1 else len(result.hops) - 1
+        _render_headers(result.hops, printer, first)
 
     if result.entries:
         _render_entries(result, printer, verbosity)
@@ -54,7 +49,22 @@ def render_http_headers(result: HttpResult, printer: Printer,
                         verbosity: int = 0, show_findings: bool = True) -> None:
     """--headers, like curl -sIL: every response's status line and all its headers, nothing else."""
     render_findings(printer, result.findings, show_findings)
-    for position, hop in enumerate(result.hops):
+    _render_headers(result.hops, printer)
+
+
+def render_http_status(result: HttpResult, printer: Printer,
+                       verbosity: int = 0, show_findings: bool = True) -> None:
+    """--status-code: one line per response, its status and URL, nothing else."""
+    render_findings(printer, result.findings, show_findings)
+    if result.hops:
+        with printer.section("Status Codes"):
+            for position, hop in enumerate(result.hops):
+                printer.line(f"#{position}", f"{hop.status} {hop.reason}  {hop.url}", status=_status(hop))
+
+
+def _render_headers(hops: list[Hop], printer: Printer, first: int = 0) -> None:
+    """One section per response from hops[first:]: its status line, then every header."""
+    for position, hop in enumerate(hops[first:], start=first):
         with printer.section("Response Headers"):
             printer.line(f"#{position}", f"{hop.status} {hop.reason}  {hop.url}", status=_status(hop))
             for name, value in hop.headers:
