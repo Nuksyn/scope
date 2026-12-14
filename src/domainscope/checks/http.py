@@ -12,7 +12,7 @@ from domainscope.checks.cloaking import (
 )
 from domainscope.exceptions import HttpError, HttpTimeoutError
 from domainscope.helpers.findings import Finding, Severity
-from domainscope.helpers.http import make_client
+from domainscope.helpers.http import make_client, user_agent
 from domainscope.helpers.log import logged
 from domainscope.helpers.target import Target, DomainTarget
 
@@ -76,7 +76,7 @@ class HttpResult:
     views: tuple[PageView, ...] = ()     # --cloaking: what each visitor profile got
     differences: tuple[Difference, ...] = ()  # --cloaking: how each differs from a normal browser
     entries: tuple[Entry, ...] = ()      # --redirects: http/https x bare/www, each followed to its end
-    cache_test: tuple[bool | None, ...] = ()  # --cache-test: per request, HIT / MISS / None (no cache header, failed)
+    cache_test: tuple[Hop | None, ...] = ()  # --cache-test: each repeat request (None: it failed)
     findings: list[Finding] = field(default_factory=list)
     error: HttpError | None = None
 
@@ -157,15 +157,17 @@ class HttpCheck:
 
     def _check_cache(self, client: httpx.Client, result: HttpResult) -> None:
         """Request the final URL again and again: a cached page should come back as HIT after the first try."""
-        verdicts = []
+        # marked in the User-Agent, so these requests are easy to find (or exclude) in the site's access log
+        headers = {"User-Agent": f"{user_agent()} (cache-test)"}
+        probes = []
         for _ in range(CACHE_TEST_REQUESTS):
             try:
-                hop, _body = self._fetch(client, result.hops[-1].url)
+                hop, _body = self._fetch(client, result.hops[-1].url, headers=headers)
             except HttpError:
-                verdicts.append(None)  # already logged; one failed request doesn't stop the test
-                continue
-            verdicts.append(cache_hit(hop))
-        result.cache_test = tuple(verdicts)
+                hop = None  # already logged; one failed request doesn't stop the test
+            probes.append(hop)
+        result.cache_test = tuple(probes)
+        verdicts = [cache_hit(hop) if hop else None for hop in probes]
         hits = verdicts.count(True)
         if hits == 0:
             reason = "none said HIT" if False in verdicts else "no cache header was sent"

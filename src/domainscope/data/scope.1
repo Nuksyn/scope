@@ -207,10 +207,12 @@ no page checks or other sections. Not with
 .BR \-\-cloaking ", " \-\-cache\-test " or " \-\-redirects .
 .TP
 .B \-\-cache\-test
-Request the final page 10 more times and count how many came from a cache (HIT). The first
-request after a change is often a MISS; a working cache answers HIT after that.
-.B \-v
-lists every request.
+Request the final page 10 more times, each with
+.B (cache\-test)
+added to the User-Agent (easy to find in the access log). Every request is listed with its HIT
+or MISS, time and all its cache headers, then the counts: hits, the first request, and repeat hits
+(requests 2 to 10). The first request after a change is often a MISS; a working cache answers HIT
+after that. The Response Headers section is left out.
 .SS port \fItarget\fR [\fIports\fR...]
 Tests TCP ports: open, closed (refused) or filtered (no answer), with the first banner line
 the service sends, and a summary (e.g. 2 open, 4 filtered). Closed and filtered ports are marked
