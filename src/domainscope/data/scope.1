@@ -136,6 +136,9 @@ For a domain: registrar, dates, registry statuses, nameservers and abuse contact
 classic WHOIS (raw text) when the TLD has no RDAP server. A subdomain is looked up as its
 registered parent. Unregistered, on hold, in redemption, expired and expiring domains raise findings.
 For an IP: the owning network, range, country, organisation, abuse contact and PTR.
+.B \-v
+adds every RDAP event with its time (registration, expiration, last changed, last transfer,
+last database update) and the RDAP server used.
 .SS ssl \fItarget\fR
 TLS certificate: trust (against the certifi CA list), subject, issuer, expiry, names (SANs),
 protocol and cipher;

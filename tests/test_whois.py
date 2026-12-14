@@ -39,6 +39,7 @@ def test_registered_domain():
     assert result.registrar == "Example Registrar"
     assert result.abuse_email == "abuse@registrar.test"
     assert result.created == datetime(1995, 8, 14, 4, tzinfo=timezone.utc)
+    assert [action for action, _ in result.events] == ["registration", "expiration"]
     assert result.nameservers == ("a.iana-servers.net", "b.iana-servers.net")
     assert result.findings == []
 
