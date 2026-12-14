@@ -45,8 +45,8 @@ LOGO = r"""
  \___ \| |   | |  | |  ___/|  __|
  ____) | |___| |__| | |    | |____
 |_____/ \_____\____/|_|    |______|
-      reconnaissance tool  v{version}
 """
+LOGO_SUBTITLE = "      reconnaissance tool  v{version}\n"
 
 
 def _version_callback(value: bool):
@@ -64,7 +64,7 @@ def main(
     """Domain Scoping Tool, offering a variety of utilities helping
     the system administrator or hosting engineer/technician"""
     if ctx.invoked_subcommand is None:
-        typer.secho(LOGO.format(version=version("domainscope")), fg=typer.colors.GREEN)
+        Printer().banner(LOGO, LOGO_SUBTITLE.format(version=version("domainscope")))
         typer.echo(ctx.get_help())
         raise typer.Exit()
     log_path = default_log_path()

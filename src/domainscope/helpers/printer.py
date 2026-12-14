@@ -92,6 +92,10 @@ class Printer:
     def target(self, value):
         self.note("Target", value)
 
+    def banner(self, art, subtitle):
+        """The logo: big letters in the section-border style, the subtitle in the title style."""
+        self._console.print(Text(art, style="header"), Text(subtitle, style="title"), sep="")
+
     def note(self, label, value, status=Status.INFO):
         """One row printed at once, outside any section."""
         self._print_grid([(status, label, value)])

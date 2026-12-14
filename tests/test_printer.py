@@ -19,6 +19,12 @@ def test_target_line(capsys):
     assert out == "[*] Target :: example.com\n"
 
 
+
+def test_banner_prints_art_then_subtitle_untouched(capsys):
+    Printer().banner("[big]\n", "tool [v1]\n")  # brackets must not be read as Rich markup
+    assert capsys.readouterr().out == "[big]\ntool [v1]\n\n"  # print() adds the last newline
+
+
 def test_from_bool():
     check_one = Status.from_bool(True)
     check_two = Status.from_bool(False)
