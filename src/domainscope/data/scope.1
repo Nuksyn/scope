@@ -1,5 +1,5 @@
 .\" Man page for scope (Domain Scope). View without installing: man ./src/domainscope/data/scope.1
-.TH SCOPE 1 "2026-12-12" "Domain Scope 0.3.0" "User Commands"
+.TH SCOPE 1 "2026-12-15" "Domain Scope 0.3.1" "User Commands"
 .SH NAME
 scope \- domain and network diagnostics for hosting support (DNS, WHOIS, SSL, HTTP, ports)
 .SH SYNOPSIS
@@ -20,11 +20,14 @@ scope \- domain and network diagnostics for hosting support (DNS, WHOIS, SSL, HT
 .B scope
 checks a customer's domain or IP the way a support engineer would: who registered it,
 what its DNS says, whether its certificate is trusted, how the website answers, and which ports
-are open.
+are open. It can also open a raw connection to a server
+.RB ( connect )
+or the site in a browser from a chosen server
+.RB ( open ).
 .PP
-Every command prints a
-.B Findings
-section first (what is wrong and what it means), then the raw data.
+The check commands print the data they found; with
+.B \-\-findings
+a Findings section (what is wrong and what it means) comes first.
 Lines use markers:
 .B [+]
 ok,
@@ -53,13 +56,13 @@ Show help. Works after any command too, e.g.
 .BR \-\-install\-completion ", " \-\-show\-completion
 Install, or print, shell tab completion.
 .SH COMMON OPTIONS
-Given after the command, e.g.
+For the check commands (dns, ptr, whois, ssl, http, port, recon, deepscan), given after the command, e.g.
 .BR "scope dns example.com \-v" .
 .TP
 .BR \-v ", " \-\-verbose
 More detail; repeatable
 .RB ( \-vv ).
-Without it: findings and key facts only.
+Without it: key facts only.
 .TP
 .B \-\-findings
 Show the Findings section: what is wrong and what it means. Hidden by default; findings still
@@ -349,7 +352,7 @@ On Windows it prints the uv command to run instead, since a running program can'
 No problems found (information findings only).
 .TP
 .B 1
-At least one warning or critical finding.
+At least one warning or critical finding; for connect and open: the connection or browser failed.
 .TP
 .B 2
 Bad input (e.g. an IP where a domain is needed, an unknown record type) or a broken config file.
@@ -431,6 +434,9 @@ Reverse DNS name of an IP.
 .B scope whois example.com
 Registrar, expiry, registry statuses (e.g. clientHold) and nameservers.
 .TP
+.B scope whois example.com \-v
+Also every registry event with its time (registered, changed, transferred).
+.TP
 .B scope whois 192.0.2.10
 Who owns the network an IP belongs to, and its abuse contact.
 .SS Certificates
@@ -449,10 +455,16 @@ IMAP over SSL.
 .SS Websites and servers
 .TP
 .B scope http example.com
-Redirect chain with status codes and timings, key headers, mixed content, broken images.
+Redirect chain with status codes and timings, the final headers, cache, mixed content, broken images.
 .TP
 .B scope http example.com \-v
-Every response header.
+The headers of every redirect hop too, and every image checked.
+.TP
+.B scope http example.com \-\-status\-code
+Only the status code of each response.
+.TP
+.B scope http example.com \-\-timeout 30
+Wait longer for a slow website.
 .TP
 .B scope http example.com \-\-headers
 Only the headers, of every hop: like curl \-sIL.
@@ -465,6 +477,9 @@ Test the website on a specific server (e.g. the new or the old host) before or a
 .TP
 .B scope open example.com \-\-ip 192.0.2.10
 See that server's copy of the site in a real browser, without editing the hosts file.
+.TP
+.B scope open example.com \-\-ip 192.0.2.10 \-\-http
+The same over http://, e.g. when that server has no certificate yet.
 .TP
 .B scope ssl example.com \-\-ip 192.0.2.10
 The certificate that server would present for example.com.
