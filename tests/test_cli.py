@@ -40,7 +40,7 @@ def test_dns_prints_target_and_records(mock_resolver):
 @patch("dns.resolver.Resolver")
 def test_dns_nxdomain_exits_1(mock_resolver):
     mock_resolver.return_value.resolve.side_effect = dns.resolver.NXDOMAIN()
-    result = runner.invoke(app, ["dns", "nope.example"])
+    result = runner.invoke(app, ["dns", "nope.example", "--findings"])
 
     assert result.exit_code == 1
     assert "DNS_NXDOMAIN" in result.output
@@ -62,7 +62,7 @@ def test_dns_bad_input_exits_2(mock_resolver, args):
 @patch("dns.resolver.Resolver")
 def test_ptr_missing_is_info_so_exit_0(mock_resolver):
     mock_resolver.return_value.resolve.side_effect = dns.resolver.NXDOMAIN()
-    result = runner.invoke(app, ["ptr", "192.0.2.1"])
+    result = runner.invoke(app, ["ptr", "192.0.2.1", "--findings"])
 
     assert result.exit_code == 0
     assert "[*] Target :: 192.0.2.1" in result.output
@@ -83,13 +83,21 @@ def test_ptr_bad_input_exits_2(mock_resolver, bad_input):
 
 
 @patch("dns.resolver.Resolver")
-def test_config_can_hide_findings(mock_resolver, config_file):
-    config_file.write_text("show_findings = false\n")
+def test_findings_hidden_by_default(mock_resolver):
     mock_resolver.return_value.resolve.side_effect = dns.resolver.NXDOMAIN()
     result = runner.invoke(app, ["dns", "nope.example"])
 
     assert result.exit_code == 1  # hidden findings still decide the exit code
     assert "DNS_NXDOMAIN" not in result.output
+    assert "[!] Findings :: 1 problem(s) found: add --findings to see them" in result.output
+
+
+@patch("dns.resolver.Resolver")
+def test_findings_flag_or_setting_shows_them(mock_resolver, config_file):
+    mock_resolver.return_value.resolve.side_effect = dns.resolver.NXDOMAIN()
+    assert "DNS_NXDOMAIN" in runner.invoke(app, ["dns", "nope.example", "--findings"]).output
+    config_file.write_text("show_findings = true\n")
+    assert "DNS_NXDOMAIN" in runner.invoke(app, ["dns", "nope.example"]).output
 
 
 def test_bad_config_exits_2(config_file):
@@ -103,7 +111,7 @@ def test_bad_config_exits_2(config_file):
 @patch("dns.resolver.Resolver")
 def test_json_output_keeps_findings_and_exit_code(mock_resolver):
     mock_resolver.return_value.resolve.side_effect = dns.resolver.NXDOMAIN()
-    result = runner.invoke(app, ["dns", "nope.example", "--json", "--no-findings"])
+    result = runner.invoke(app, ["dns", "nope.example", "--json"])
 
     assert result.exit_code == 1
     assert json.loads(result.output)["findings"][0]["code"] == "DNS_NXDOMAIN"
@@ -130,7 +138,7 @@ def test_whois_ip_json(mock_client, mock_resolver):
 @patch("domainscope.checks.whois.make_client", return_value=make_client(transport()))
 def test_whois_warn_days_from_config(mock_client, config_file):
     config_file.write_text("domain_expiry_warn_days = 100000\n")  # example.com expires in 2030
-    result = runner.invoke(app, ["whois", "example.com"])
+    result = runner.invoke(app, ["whois", "example.com", "--findings"])
 
     assert result.exit_code == 1
     assert "DOMAIN_EXPIRING" in result.output
@@ -144,7 +152,7 @@ def test_whois_bad_input_exits_2():
 def test_ssl_expiring_uses_config_threshold(mock_connect, config_file):
     config_file.write_text("ssl_expiry_warn_days = 1000\n")
     mock_connect.return_value = Handshake("192.0.2.10", "TLSv1.3", "TLS_AES_256_GCM_SHA384", (make_cert(),))
-    result = runner.invoke(app, ["ssl", "example.com", "--ip", "192.0.2.10", "-p", "8443"])
+    result = runner.invoke(app, ["ssl", "example.com", "--ip", "192.0.2.10", "-p", "8443", "--findings"])
 
     assert result.exit_code == 1
     assert "SSL_EXPIRING" in result.output
@@ -197,7 +205,7 @@ def test_port_ports_then_presets_json(mock_connect, mock_getaddrinfo):
 
 @patch("socket.getaddrinfo", side_effect=OSError("no such host"))
 def test_port_lookup_failure_exits_1(mock_getaddrinfo):
-    result = runner.invoke(app, ["port", "nope.example"])
+    result = runner.invoke(app, ["port", "nope.example", "--findings"])
 
     assert result.exit_code == 1
     assert "PORT_LOOKUP_FAILED" in result.output
@@ -214,7 +222,7 @@ def test_port_bad_input_exits_2(mock_connect, args):
 @patch("domainscope.checks.http.make_client")
 def test_http_cloaking_flag(mock_client):
     mock_client.return_value = make_client(httpx.MockTransport(cloaking_site))
-    result = runner.invoke(app, ["http", "example.com", "--cloaking"])
+    result = runner.invoke(app, ["http", "example.com", "--cloaking", "--findings"])
 
     assert result.exit_code == 1
     assert "HTTP_CLOAKING" in result.output and "Search Engine View" in result.output
@@ -395,10 +403,22 @@ def test_connect_failure_exits_1(connection):
     assert connection.call_args.args[:2] == ("example.com", 25)  # a URL is reduced to its host
 
 
+@pytest.mark.parametrize("args", [
+    ["-t", "ns, a", "-t", "MX"],   # comma list + repeated option
+    ["-t", "ns", "a", "mx"],       # words after -t
+    ["-t", "ns,a", "NS", "mx", "A"],  # repeats dropped, first order kept
+])
 @patch("domainscope.cli.DnsCheck")
-def test_dns_types_as_a_comma_list(check):
-    runner.invoke(app, ["dns", "example.com", "-t", "ns, a", "-t", "MX"])
-    assert check.return_value.run.call_args.args[0] == ("ns", "a", "MX")
+def test_dns_types(check, args):
+    runner.invoke(app, ["dns", "example.com", *args])
+    assert check.return_value.run.call_args.args == (("NS", "A", "MX"),)
+    assert check.return_value.run.call_args.kwargs == {"dnssec": False}  # chosen types: no DNSSEC
+
+
+@patch("domainscope.cli.DnsCheck")
+def test_dns_default_includes_dnssec(check):
+    runner.invoke(app, ["dns", "example.com"])
+    assert check.return_value.run.call_args.kwargs == {"dnssec": True}
 
 
 def test_http_headers_skips_page_checks_and_extras():
@@ -406,3 +426,9 @@ def test_http_headers_skips_page_checks_and_extras():
         runner.invoke(app, ["http", "example.com", "--headers"])
     assert check.call_args.kwargs["page_checks"] is False
     assert runner.invoke(app, ["http", "example.com", "--headers", "--redirects"]).exit_code == 2
+
+
+def test_plain_scope_shows_logo_and_help():
+    result = runner.invoke(app, [])
+    assert result.exit_code == 0
+    assert "reconnaissance tool" in result.output and "|_____/" in result.output and "dns" in result.output

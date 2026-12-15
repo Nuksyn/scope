@@ -16,18 +16,18 @@ from domainscope.checks.ssl import SslCheck
 from domainscope.checks.whois import DomainWhoisCheck, IpWhoisCheck
 from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, ConfigError, ConnectError
 from domainscope.helpers.config import Config, default_config_path
-from domainscope.helpers.connect import Connection, run_session, TLS_PORTS
+from domainscope.helpers.connect import Connection, run_session, TLS_PORTS, CONNECT_TIMEOUT_SECONDS, IDLE_SECONDS
 from domainscope.helpers.findings import Severity
-from domainscope.helpers.http import set_user_agent
+from domainscope.helpers.http import set_user_agent, set_timeout, TIMEOUT_SECONDS
 from domainscope.helpers.log import default_log_path, setup_logging, size_warning
-from domainscope.helpers.printer import Printer
+from domainscope.helpers.printer import Printer, Status
 from domainscope.helpers.resolver import nameserver_for
 from domainscope.helpers.update import UpdateChecker, default_stamp_path
 from domainscope.helpers.wizard import ConfigWizard
 from domainscope.helpers.target import Target, IPTarget
 from domainscope.render.deepscan import render_deepscan
 from domainscope.render.dns import render_dns
-from domainscope.render.http import render_http, render_http_headers
+from domainscope.render.http import render_http, render_http_headers, render_http_status
 from domainscope.render.json import render_json
 from domainscope.render.port import render_port
 from domainscope.render.ptr import render_ptr
@@ -35,7 +35,18 @@ from domainscope.render.recon import render_recon
 from domainscope.render.ssl import render_ssl
 from domainscope.render.whois import render_domain_whois, render_ip_whois
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(invoke_without_command=True)  # plain `scope` reaches main(), which shows the logo + help
+
+# A magnifying glass, shown above the help when `scope` runs without a command.
+LOGO = r"""
+  _____  _____ ____  _____  ______
+ / ____|/ ____/ __ \|  __ \|  ____|
+| (___ | |   | |  | | |__) | |__
+ \___ \| |   | |  | |  ___/|  __|
+ ____) | |___| |__| | |    | |____
+|_____/ \_____\____/|_|    |______|
+"""
+LOGO_SUBTITLE = "      reconnaissance tool  v{version}\n"
 
 
 def _version_callback(value: bool):
@@ -52,6 +63,10 @@ def main(
         help="Show the version and exit.")):
     """Domain Scoping Tool, offering a variety of utilities helping
     the system administrator or hosting engineer/technician"""
+    if ctx.invoked_subcommand is None:
+        Printer().banner(LOGO, LOGO_SUBTITLE.format(version=version("domainscope")))
+        typer.echo(ctx.get_help())
+        raise typer.Exit()
     log_path = default_log_path()
     setup_logging(log_path)
     warning = size_warning(log_path)
@@ -73,7 +88,7 @@ def main(
 
 # Options every check command shares (one definition, reused as each command's default).
 VERBOSE = typer.Option(0, "--verbose", "-v", count=True, help="More detail (-v and up).")
-NO_FINDINGS = typer.Option(False, "--no-findings", help="Hide the findings section.")
+FINDINGS = typer.Option(False, "--findings", help="Show the Findings section (what is wrong and what it means).")
 JSON = typer.Option(False, "--json", help="Machine-readable output (always includes findings).")
 PIN_IP = typer.Option(None, "--ip", help="Connect to this IP, but still send and verify the domain.")
 RESOLVER = typer.Option(None, "--resolver",
@@ -85,18 +100,21 @@ def _nameserver(config: Config, choice: str | None) -> str | None:
     return nameserver_for(choice if choice is not None else config.resolver)
 
 
-def _report(config: Config, result, render, verbose: int, no_findings: bool, as_json: bool,
-            findings=None) -> None:
+def _report(config: Config, result, render, verbose: int, show_findings: bool, as_json: bool,
+            all_findings=None) -> None:
     """Print the result (terminal or JSON), then exit 1 if any problem was found
-    (in `findings` when given, e.g. recon's combined list; else in result.findings)."""
+    (in `all_findings` when given, e.g. recon's combined list; else in result.findings)."""
+    all_findings = result.findings if all_findings is None else all_findings
+    problems = [finding for finding in all_findings if finding.severity is not Severity.INFO]
     if as_json:
         typer.echo(render_json(result))
     else:
         printer = Printer()
         printer.target(result.target.host)
-        render(result, printer, verbosity=verbose, show_findings=config.show_findings and not no_findings)
-    findings = result.findings if findings is None else findings
-    problems = any(finding.severity is not Severity.INFO for finding in findings)
+        show_findings = show_findings or config.show_findings
+        render(result, printer, verbosity=verbose, show_findings=show_findings)
+        if problems and not show_findings:  # otherwise exit 1 with nothing saying why
+            printer.note("Findings", f"{len(problems)} problem(s) found: add --findings to see them", Status.WARN)
     raise typer.Exit(1 if problems else 0)
 
 
@@ -104,8 +122,10 @@ def _report(config: Config, result, render, verbose: int, no_findings: bool, as_
 def dns(
     ctx: typer.Context,
     domain: str = typer.Argument(..., help="Domain or URL to look up."),
+    more_types: list[str] | None = typer.Argument(None, help="More record types, e.g. -t ns a mx.", show_default=False),
     record_types: list[str] | None = typer.Option(
-        None, "--type", "-t", help="Record types to query: -t ns,a or -t NS -t A. Default: the common types."),
+        None, "--type", "-t",
+        help="Record types to query: -t ns a mx, -t ns,a or -t NS -t A. Default: the common types + DNSSEC."),
     trace: bool = typer.Option(False, "--trace",
                                help="Resolve step by step from the root servers (the first --type, default A)."),
     propagation: bool = typer.Option(False, "--propagation",
@@ -114,12 +134,15 @@ def dns(
     dnssec: bool = typer.Option(False, "--dnssec", help="Check the DNSSEC chain of trust from the root down."),
     resolver: str | None = RESOLVER,
     verbose: int = VERBOSE,
-    no_findings: bool = NO_FINDINGS,
+    findings: bool = FINDINGS,
     as_json: bool = JSON,
 ):
-    """Look up a domain's DNS records."""
-    if record_types:  # "-t ns,a" is the same as "-t ns -t a"
-        record_types = [part.strip() for value in record_types for part in value.split(",") if part.strip()]
+    """Look up a domain's DNS records (and, with no --type, the DNSSEC chain of trust)."""
+    # "-t ns a", "-t ns,a" and "-t ns -t a" all mean the same: the words after the
+    # option land in more_types. dict.fromkeys drops repeats but keeps the given order.
+    words = [part.strip().upper() for value in (record_types or []) + (more_types or [])
+             for part in value.split(",")]
+    record_types = list(dict.fromkeys(word for word in words if word))
     try:
         modes = trace + propagation + dnssec  # bools add up as 0/1
         if modes > 1:
@@ -134,10 +157,10 @@ def dns(
         elif propagation:
             result = check.propagation(tuple(record_types) if record_types else ("A",))
         else:
-            result = check.run(tuple(record_types) if record_types else DEFAULT_TYPES)
+            result = check.run(tuple(record_types) if record_types else DEFAULT_TYPES, dnssec=not record_types)
     except (InvalidTargetError, InvalidRecordTypeError) as e:
         raise typer.BadParameter(str(e))  # Typer prints it as a usage error, exit code 2
-    _report(ctx.obj, result, render_dns, verbose, no_findings, as_json)
+    _report(ctx.obj, result, render_dns, verbose, findings, as_json)
 
 
 @app.command()
@@ -146,7 +169,7 @@ def ptr(
     ip: str = typer.Argument(..., help="IPv4 or IPv6 address."),
     resolver: str | None = RESOLVER,
     verbose: int = VERBOSE,
-    no_findings: bool = NO_FINDINGS,
+    findings: bool = FINDINGS,
     as_json: bool = JSON,
 ):
     """Look up an IP's reverse DNS (PTR) name."""
@@ -154,7 +177,7 @@ def ptr(
         result = PtrCheck(ip, _nameserver(ctx.obj, resolver)).run()
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
-    _report(ctx.obj, result, render_ptr, verbose, no_findings, as_json)
+    _report(ctx.obj, result, render_ptr, verbose, findings, as_json)
 
 
 @app.command()
@@ -162,7 +185,7 @@ def whois(
     ctx: typer.Context,
     target: str = typer.Argument(..., help="Domain, URL or IP address."),
     verbose: int = VERBOSE,
-    no_findings: bool = NO_FINDINGS,
+    findings: bool = FINDINGS,
     as_json: bool = JSON,
 ):
     """Who registered a domain (RDAP, classic WHOIS fallback), or who owns an IP's network."""
@@ -174,7 +197,7 @@ def whois(
         result, render = IpWhoisCheck(parsed).run(), render_ip_whois
     else:
         result, render = DomainWhoisCheck(parsed, warn_days=ctx.obj.domain_expiry_warn_days).run(), render_domain_whois
-    _report(ctx.obj, result, render, verbose, no_findings, as_json)
+    _report(ctx.obj, result, render, verbose, findings, as_json)
 
 
 @app.command()
@@ -184,7 +207,7 @@ def ssl(
     port: int = typer.Option(443, "--port", "-p", min=1, max=65535, help="TCP port (e.g. 465, 993, 995)."),
     ip: str | None = PIN_IP,
     verbose: int = VERBOSE,
-    no_findings: bool = NO_FINDINGS,
+    findings: bool = FINDINGS,
     as_json: bool = JSON,
 ):
     """Check a server's TLS certificate: trust, expiry, names and chain."""
@@ -192,7 +215,7 @@ def ssl(
         check = SslCheck(target, port=port, ip=_pin_ip(ip), warn_days=ctx.obj.ssl_expiry_warn_days)
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
-    _report(ctx.obj, check.run(), render_ssl, verbose, no_findings, as_json)
+    _report(ctx.obj, check.run(), render_ssl, verbose, findings, as_json)
 
 
 @app.command()
@@ -210,23 +233,31 @@ def http(
                                     help="Request the final page 10 more times and count how many came from a cache."),
     headers_only: bool = typer.Option(False, "--headers",
                                       help="Only the status line and all headers of each response, like curl -sIL."),
+    status_only: bool = typer.Option(False, "--status-code",
+                                     help="Only the status code and URL of each response (every redirect)."),
     agent: str | None = typer.Option(None, "--user-agent", "-A",
                                      help="User-Agent for this run (overrides the user_agent setting), like curl -A."),
+    timeout: float = typer.Option(TIMEOUT_SECONDS, "--timeout", min=0.1, help="Seconds to wait for each request."),
     verbose: int = VERBOSE,
-    no_findings: bool = NO_FINDINGS,
+    findings: bool = FINDINGS,
     as_json: bool = JSON,
 ):
     """Fetch https://<target>/ and show every redirect, its timing and the final headers."""
     if agent:
         set_user_agent(agent)  # --cloaking still sends its own visitor User-Agents
-    if headers_only and (cloaking or cache_test or redirects):
-        raise typer.BadParameter("--headers shows headers only: not with --cloaking, --cache-test or --redirects")
+    set_timeout(timeout)
+    if headers_only and status_only:
+        raise typer.BadParameter("use either --headers or --status-code")
+    if (headers_only or status_only) and (cloaking or cache_test or redirects):
+        raise typer.BadParameter("--headers and --status-code show only that: not with --cloaking, "
+                                 "--cache-test or --redirects")
     try:
         check = HttpCheck(target, ip=_pin_ip(ip), cloaking=cloaking, cache_test=cache_test, redirects=redirects,
-                          page_checks=not headers_only)
+                          page_checks=not (headers_only or status_only))
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
-    _report(ctx.obj, check.run(), render_http_headers if headers_only else render_http, verbose, no_findings, as_json)
+    render = render_http_headers if headers_only else render_http_status if status_only else render_http
+    _report(ctx.obj, check.run(), render, verbose, findings, as_json)
 
 
 def _pin_ip(value: str | None):
@@ -248,7 +279,7 @@ def port(
         None, "--preset", help=f"Port group (repeatable): {', '.join(PRESETS)}. Default: web, if no ports are given. "
                                "--preset mail alone tests the domain's mail server (SRV, else mail.<domain>), not the MX."),
     verbose: int = VERBOSE,
-    no_findings: bool = NO_FINDINGS,
+    findings: bool = FINDINGS,
     as_json: bool = JSON,
 ):
     """Test which TCP ports are open, closed or filtered, and show service banners."""
@@ -269,7 +300,7 @@ def port(
         check = PortCheck(target, all_ports, mail_server=mail_server)
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
-    _report(ctx.obj, check.run(), render_port, verbose, no_findings, as_json)
+    _report(ctx.obj, check.run(), render_port, verbose, findings, as_json)
 
 
 @app.command()
@@ -277,7 +308,7 @@ def recon(
     ctx: typer.Context,
     domain: str = typer.Argument(..., help="Domain or URL."),
     verbose: int = VERBOSE,
-    no_findings: bool = NO_FINDINGS,
+    findings: bool = FINDINGS,
     as_json: bool = JSON,
 ):
     """Quick full check: whois, dns, ssl and http in parallel, with root-cause findings."""
@@ -286,7 +317,7 @@ def recon(
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
     result = check.run()
-    _report(ctx.obj, result, render_recon, verbose, no_findings, as_json, findings=result.all_findings())
+    _report(ctx.obj, result, render_recon, verbose, findings, as_json, all_findings=result.all_findings())
 
 
 @app.command()
@@ -294,7 +325,7 @@ def deepscan(
     ctx: typer.Context,
     domain: str = typer.Argument(..., help="Domain or URL."),
     verbose: int = VERBOSE,
-    no_findings: bool = NO_FINDINGS,
+    findings: bool = FINDINGS,
     as_json: bool = JSON,
 ):
     """Slower full check: recon plus the DNSSEC chain and propagation (A, MX, SOA)."""
@@ -302,7 +333,7 @@ def deepscan(
         check = DeepScanCheck(domain, ctx.obj)
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
-    _report(ctx.obj, check.run(), render_deepscan, verbose, no_findings, as_json)
+    _report(ctx.obj, check.run(), render_deepscan, verbose, findings, as_json)
 
 
 @app.command()
@@ -345,6 +376,9 @@ def connect(
     port: int = typer.Argument(..., min=1, max=65535, help="TCP port, e.g. 25, 110, 143, 80."),
     tls: bool = typer.Option(False, "--tls", help="Start with TLS, like openssl s_client (465, 993, 995, 443)."),
     starttls: bool = typer.Option(False, "--starttls", help="SMTP: greeting, EHLO and STARTTLS, then TLS (25, 587)."),
+    timeout: float = typer.Option(CONNECT_TIMEOUT_SECONDS, "--timeout", min=0.1,
+                                  help="Seconds to try connecting. An open session closes after "
+                                       f"{IDLE_SECONDS:g} s with no traffic."),
 ):
     """Open a TCP connection and type to it, like telnet (with --tls / --starttls: like openssl s_client)."""
     if tls and starttls:
@@ -353,7 +387,7 @@ def connect(
         host = Target.parse(target).host
     except InvalidTargetError as e:
         raise typer.BadParameter(str(e))
-    connection = Connection(host, port, tls=tls, starttls=starttls)
+    connection = Connection(host, port, tls=tls, starttls=starttls, timeout=timeout)
     try:
         notes = connection.open()
     except ConnectError as e:

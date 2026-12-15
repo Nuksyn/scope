@@ -36,9 +36,13 @@ def test_registered_domain(capsys):
     assert not any("Updated" in line or "Source" in line for line in lines)
 
 
-def test_verbose_adds_updated_and_source(capsys):
-    text = "\n".join(render(capsys, render_domain_whois, registered(), verbosity=1))
-    assert "Updated" in text and "https://rdap.test/domain/example.com" in text
+def test_verbose_adds_every_event_and_source(capsys):
+    events = (("registration", datetime(1995, 8, 14, 4, 0, tzinfo=timezone.utc)),
+              ("last update of RDAP database", datetime(2026, 12, 14, 9, 30, tzinfo=timezone.utc)))
+    lines = render(capsys, render_domain_whois, registered(events=events), verbosity=1)
+    assert any(line.endswith("Registration                 :: 1995-08-14 04:00 UTC") for line in lines)
+    assert any(line.endswith("Last update of rdap database :: 2026-12-14 09:30 UTC") for line in lines)
+    assert any("https://rdap.test/domain/example.com" in line for line in lines)
 
 
 def test_available_domain(capsys):

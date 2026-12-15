@@ -14,7 +14,7 @@ scope \- domain and network diagnostics for hosting support (DNS, WHOIS, SSL, HT
 .I command
 .I target
 .RB [ \-v ...]
-.RB [ \-\-no\-findings ]
+.RB [ \-\-findings ]
 .RB [ \-\-json ]
 .SH DESCRIPTION
 .B scope
@@ -61,24 +61,29 @@ More detail; repeatable
 .RB ( \-vv ).
 Without it: findings and key facts only.
 .TP
-.B \-\-no\-findings
-Hide the Findings section for this run. Findings still decide the exit status.
+.B \-\-findings
+Show the Findings section: what is wrong and what it means. Hidden by default; findings still
+decide the exit status, and when problems are hidden one line says how many.
 .TP
 .B \-\-json
 Print the whole result as JSON, always including findings. Same exit status.
 .SH COMMANDS
 .SS dns \fIdomain\fR
-DNS records, shown dig\-style. By default A, AAAA, CNAME, MX, NS, TXT, DS and CAA; types with no
-records are left out. NXDOMAIN means the name does not exist in DNS, not that the domain is
+DNS records, shown dig\-style. By default A, AAAA, CNAME, MX, NS, TXT, DS and CAA, followed by the
+DNSSEC chain (as with
+.BR \-\-dnssec );
+types with no records are left out. NXDOMAIN means the name does not exist in DNS, not that the domain is
 unregistered: check
 .BR whois .
 .TP
 .BR \-t ", " \-\-type " \fITYPE\fR"
-Query these record types instead: a comma list or repeated, e.g.
+Query these record types instead (no DNSSEC chain then): words after the option, a comma list or
+repeated, e.g.
+.BR "\-t ns a mx" ,
 .B \-t ns,a
 or
 .BR "\-t MX \-t TXT" .
-Case doesn't matter.
+Case doesn't matter; repeats are dropped.
 .TP
 .B \-\-trace
 Resolve step by step from the root servers, like
@@ -131,6 +136,9 @@ For a domain: registrar, dates, registry statuses, nameservers and abuse contact
 classic WHOIS (raw text) when the TLD has no RDAP server. A subdomain is looked up as its
 registered parent. Unregistered, on hold, in redemption, expired and expiring domains raise findings.
 For an IP: the owning network, range, country, organisation, abuse contact and PTR.
+.B \-v
+adds every RDAP event with its time (registration, expiration, last changed, last transfer,
+last database update) and the RDAP server used.
 .SS ssl \fItarget\fR
 TLS certificate: trust (against the certifi CA list), subject, issuer, expiry, names (SANs),
 protocol and cipher;
@@ -147,9 +155,10 @@ DNS moves).
 .SS http \fItarget\fR
 Fetches
 .BI https:// target /
-and follows every redirect itself: status and time to first byte per hop, key headers
+and follows every redirect itself: status and time to first byte per hop, then every header of
+the final response
 .RB ( \-v :
-all). A Cache section shows the final response's cache headers: a cache or CDN's status
+of every response). A Cache section shows the final response's cache headers: a cache or CDN's status
 (e.g. X\-Proxy\-Cache, X\-Cache, CF\-Cache\-Status) marked
 .B [+]
 for HIT and
@@ -187,6 +196,13 @@ overrides the
 .B user_agent
 setting.
 .TP
+.BR \-\-timeout " \fISECONDS\fR"
+How long to wait for each request (default 10).
+.TP
+.B \-\-status\-code
+Only the status code, reason and URL of every response (each redirect hop too); no headers,
+cache or page checks.
+.TP
 .B \-\-headers
 Only the status line and all headers of every response (each redirect hop too), like
 .BR "curl \-sIL" ;
@@ -194,10 +210,12 @@ no page checks or other sections. Not with
 .BR \-\-cloaking ", " \-\-cache\-test " or " \-\-redirects .
 .TP
 .B \-\-cache\-test
-Request the final page 10 more times and count how many came from a cache (HIT). The first
-request after a change is often a MISS; a working cache answers HIT after that.
-.B \-v
-lists every request.
+Request the final page 10 more times, each with
+.B (cache\-test)
+added to the User-Agent (easy to find in the access log). Every request is listed with its HIT
+or MISS, time and all its cache headers, then the counts: hits, the first request, and repeat hits
+(requests 2 to 10). The first request after a change is often a MISS; a working cache answers HIT
+after that. The Response Headers section is left out.
 .SS port \fItarget\fR [\fIports\fR...]
 Tests TCP ports: open, closed (refused) or filtered (no answer), with the first banner line
 the service sends, and a summary (e.g. 2 open, 4 filtered). Closed and filtered ports are marked
@@ -293,6 +311,10 @@ says why.
 .TP
 .B \-\-starttls
 SMTP (25, 587): the greeting, EHLO and STARTTLS are done for you, then TLS starts; send EHLO again.
+.TP
+.BR \-\-timeout " \fISECONDS\fR"
+How long to try connecting (default 5). An open session closes by itself after 60 seconds with
+no traffic in either direction.
 .SS update (no arguments)
 Install the newest release from GitHub (tags named v\fIX.Y.Z\fR) with uv, for copies installed with
 .IR install.sh .
@@ -324,7 +346,9 @@ Optional settings (TOML), edited by hand or with
 .RS
 .TP
 .B show_findings
-show the Findings section (default true)
+always show the Findings section (default false; same as
+.B \-\-findings
+on every run)
 .TP
 .B domain_expiry_warn_days
 warn when a domain expires within this many days (default 30)
@@ -356,6 +380,12 @@ Everything recon does, plus DNSSEC and propagation. Takes several seconds.
 .B scope recon https://www.example.com/shop/cart
 Any URL works: protocol, path and port are stripped.
 .SS DNS
+.TP
+.B scope dns example.com
+The common records and the DNSSEC chain.
+.TP
+.B scope dns example.com \-t ns a mx
+Only NS, A and MX records.
 .TP
 .B scope dns example.com \-t mx,txt
 Only MX and TXT records.
@@ -460,8 +490,8 @@ IMAP over TLS: type a1 CAPABILITY.
 Send an HTTP request by hand: GET / HTTP/1.1, Host: example.com, then an empty line.
 .SS Output and settings
 .TP
-.B scope recon example.com \-\-no\-findings
-Data only, without the Findings section.
+.B scope recon example.com \-\-findings
+With the Findings section: root causes first.
 .TP
 .B scope dns example.com \-\-json | python3 \-m json.tool
 DNS records as JSON for scripts, pretty-printed.

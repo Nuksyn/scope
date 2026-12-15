@@ -17,17 +17,30 @@ def render(capsys, result, **options) -> list[str]:
     return capsys.readouterr().out.splitlines()
 
 
-def test_chain_and_key_headers(capsys):
+def test_chain_and_all_final_headers(capsys):
     lines = render(capsys, HttpResult(TARGET, hops=[REDIRECT, FINAL]))
     assert "[*] #0 :: 301 Moved Permanently  https://example.com/  (12 ms)" in lines
     assert "[+] #1 :: 200 OK  https://www.example.com/  (34 ms)" in lines
-    assert " server :: nginx" in lines
-    assert not any("x-request-id" in line for line in lines)
+    assert "    server          :: nginx" in lines and "    x-request-id    :: abc" in lines
+    assert "\n".join(lines).count("Response Headers") == 1  # only the final response
 
 
-def test_verbose_shows_all_headers(capsys):
-    text = "\n".join(render(capsys, HttpResult(TARGET, hops=[FINAL]), verbosity=1))
-    assert "x-request-id" in text
+def test_verbose_shows_every_hops_headers(capsys):
+    text = "\n".join(render(capsys, HttpResult(TARGET, hops=[REDIRECT, FINAL]), verbosity=1))
+    assert text.count("Response Headers") == 2
+
+
+def test_cache_test_replaces_the_header_sections(capsys):
+    text = "\n".join(render(capsys, HttpResult(TARGET, hops=[FINAL], cache_test=(FINAL,))))
+    assert "Response Headers" not in text
+
+
+def test_status_code_only(capsys):
+    from domainscope.render.http import render_http_status
+    render_http_status(HttpResult(TARGET, hops=[REDIRECT, FINAL]), Printer())
+    lines = [line.rstrip() for line in capsys.readouterr().out.splitlines()]
+    assert "[*] #0 :: 301 Moved Permanently  https://example.com/" in lines
+    assert not any("nginx" in line for line in lines)
 
 
 def test_pinned_marks_hops_that_left_the_ip(capsys):
@@ -87,13 +100,17 @@ def test_no_cache_headers_is_said(capsys):
     assert "[-] Cache headers :: none sent" in lines
 
 
-def test_cache_test_score_and_verbose_rows(capsys):
-    result = HttpResult(TARGET, hops=[FINAL], cache_test=(False, True, True, None))
-    lines = render(capsys, result, verbosity=1)
-    assert any(line.startswith("[+] Cache test") and line.endswith("2 of 4 requests served from cache (50%)")
-               for line in lines)
-    assert any("Request 1" in line and "MISS" in line for line in lines)
-    assert any("Request 4" in line and "no cache status" in line for line in lines)
+def test_cache_test_rows_and_counts(capsys):
+    def probe(verdict, ms):
+        return Hop("https://www.example.com/", 200, "OK", ms, headers=(("x-proxy-cache", verdict), ("age", "3")))
+    result = HttpResult(TARGET, hops=[FINAL], cache_test=(probe("MISS", 120), probe("HIT", 8), probe("HIT", 9), None))
+    lines = render(capsys, result)
+    assert "[!] Request 1     :: MISS  (120 ms)  x-proxy-cache: MISS, age: 3" in lines
+    assert "[+] Request 2     :: HIT  (8 ms)  x-proxy-cache: HIT, age: 3" in lines
+    assert "[x] Request 4     :: failed" in lines
+    assert "[+] Hits          :: 2 of 4 requests served from cache (50%)" in lines
+    assert "[!] First request :: MISS" in lines
+    assert "[!] Repeat hits   :: 2 of 3 after the first request" in lines
 
 
 def test_redirects_rows_and_markers(capsys):

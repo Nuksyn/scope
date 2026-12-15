@@ -90,7 +90,15 @@ class Printer:
         self.line(status=Status.from_severity(finding.severity), label=finding.code, value=finding.message)
 
     def target(self, value):
-        self._print_grid([(Status.INFO, "Target", value)])
+        self.note("Target", value)
+
+    def banner(self, art, subtitle):
+        """The logo: big letters in the section-border style, the subtitle in the title style."""
+        self._console.print(Text(art, style="header"), Text(subtitle, style="title"), sep="")
+
+    def note(self, label, value, status=Status.INFO):
+        """One row printed at once, outside any section."""
+        self._print_grid([(status, label, value)])
 
     def _grid(self, rows):
         """Builds the grid from the given rows."""

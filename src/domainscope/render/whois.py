@@ -1,3 +1,5 @@
+from datetime import timezone
+
 from domainscope.checks.whois import DomainWhoisResult, IpWhoisResult
 from domainscope.helpers.printer import Printer, Status
 from domainscope.render.findings import render_findings
@@ -26,14 +28,13 @@ def render_domain_whois(result: DomainWhoisResult, printer: Printer,
         optional(printer, "Created", day(result.created))
         if result.expires:
             printer.line("Expires", f"{day(result.expires)} ({days_left(result.expires)})")
-        if verbosity >= 1:
-            optional(printer, "Updated", day(result.updated))
         for status in result.statuses:
             printer.line("Status", status)
         for nameserver in result.nameservers:
             printer.line("Nameserver", nameserver)
         optional(printer, "Abuse", result.abuse_email)
         if verbosity >= 1:
+            _render_events(result.events, printer)
             printer.line("Source", result.source)
 
 
@@ -50,11 +51,18 @@ def render_ip_whois(result: IpWhoisResult, printer: Printer,
             optional(printer, "Organisation", result.organisation)
             optional(printer, "Abuse", result.abuse_email)
             if verbosity >= 1:
+                _render_events(result.events, printer)
                 printer.line("Source", result.source)
         for name in result.ptr:  # shown even when RDAP failed: it's a separate lookup
             printer.line("PTR", name)
         if not result.ptr:
             printer.line("PTR", "none", status=Status.ABSENT)
+
+
+def _render_events(events, printer: Printer) -> None:
+    """-v: every RDAP event with its full time, e.g. 'Last changed :: 2024-01-02 10:15 UTC'."""
+    for action, date in events:
+        printer.line(action.capitalize(), f"{date.astimezone(timezone.utc):%Y-%m-%d %H:%M} UTC")
 
 
 def _render_raw(result: DomainWhoisResult, printer: Printer) -> None:

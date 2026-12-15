@@ -41,6 +41,7 @@ class DomainWhoisResult:
     expires: datetime | None = None
     updated: datetime | None = None
     nameservers: tuple[str, ...] = ()
+    events: tuple[tuple[str, datetime], ...] = ()  # every RDAP event (action, date), as the registry lists them
     raw: str | None = None             # classic WHOIS answer
     findings: list[Finding] = field(default_factory=list)
     error: WhoisError | None = None
@@ -57,6 +58,7 @@ class IpWhoisResult:
     country: str | None = None
     organisation: str | None = None
     abuse_email: str | None = None
+    events: tuple[tuple[str, datetime], ...] = ()
     ptr: tuple[str, ...] = ()
     findings: list[Finding] = field(default_factory=list)
     error: WhoisError | None = None
@@ -111,7 +113,8 @@ class DomainWhoisCheck:
         registrar = find_entity(record, "registrar")
         result.registrar = vcard(registrar, "fn")
         result.abuse_email = vcard(find_entity(registrar or {}, "abuse"), "email")
-        events = {event.get("eventAction"): _date(event.get("eventDate")) for event in record.get("events", [])}
+        result.events = _events(record)
+        events = dict(result.events)
         result.created, result.expires, result.updated = (
             events.get("registration"), events.get("expiration"), events.get("last changed"))
         result.nameservers = tuple(ns["ldhName"].lower() for ns in record.get("nameservers", []) if "ldhName" in ns)
@@ -166,6 +169,7 @@ class IpWhoisCheck:
         if record.get("startAddress"):
             result.ip_range = f"{record['startAddress']} - {record.get('endAddress', '?')}"
         result.organisation = vcard(find_entity(record, "registrant"), "fn")
+        result.events = _events(record)
         result.abuse_email = vcard(find_entity(record, "abuse"), "email")
         return result
 
@@ -183,6 +187,12 @@ def _candidates(name: str) -> list[str]:
     if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in CCTLD_SECOND_LEVELS:
         shortest = 3
     return [".".join(labels[i:]) for i in range(max(len(labels) - shortest + 1, 1))]
+
+
+def _events(record: dict) -> tuple[tuple[str, datetime], ...]:
+    """(action, date) of every RDAP event with a readable date, e.g. ("last changed", 2024-01-02)."""
+    events = ((event.get("eventAction"), _date(event.get("eventDate"))) for event in record.get("events", []))
+    return tuple((action, date) for action, date in events if action and date)
 
 
 def _date(value: str | None) -> datetime | None:

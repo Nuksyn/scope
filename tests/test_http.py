@@ -4,7 +4,7 @@ from ipaddress import ip_address
 import httpx
 import pytest
 
-from domainscope.checks.http import HttpCheck, MAX_REDIRECTS, CACHE_TEST_REQUESTS, cache_verdict
+from domainscope.checks.http import HttpCheck, MAX_REDIRECTS, CACHE_TEST_REQUESTS, cache_verdict, cache_hit
 from domainscope.helpers.findings import Severity
 from domainscope.exceptions import HttpError, HttpTimeoutError
 from domainscope.helpers.http import make_client
@@ -189,16 +189,19 @@ def test_cache_verdict(value, expected):
 
 def test_cache_test_counts_hits_after_a_warm_up():
     answers = iter([{}, {"X-Proxy-Cache": "MISS"}] + [{"X-Proxy-Cache": "HIT"}] * 9)  # first run(), then 10 tests
+    agents = []
     def handler(request):
+        agents.append(request.headers["User-Agent"])
         return httpx.Response(200, headers=next(answers))
     result = HttpCheck("example.com", cache_test=True, http=make_client(httpx.MockTransport(handler))).run()
-    assert result.cache_test == (False,) + (True,) * 9
+    assert [cache_hit(hop) for hop in result.cache_test] == [False] + [True] * 9
+    assert "(cache-test)" not in agents[0] and all(agent.endswith(" (cache-test)") for agent in agents[1:])
     assert "HTTP_NOT_CACHED" not in codes(result)
 
 
 def test_cache_test_without_cache_headers_is_an_info_finding():
     result = HttpCheck("example.com", cache_test=True, http=fake_web({"https://example.com/": (200, {})})).run()
-    assert result.cache_test == (None,) * CACHE_TEST_REQUESTS
+    assert [cache_hit(hop) for hop in result.cache_test] == [None] * CACHE_TEST_REQUESTS
     finding = next(f for f in result.findings if f.code == "HTTP_NOT_CACHED")
     assert finding.severity is Severity.INFO and "no cache header" in finding.message
 

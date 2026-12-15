@@ -100,6 +100,13 @@ def test_propagation_marks_the_odd_one_out(capsys):
     assert "[x] OpenDNS :: timed out" in lines
 
 
+def test_records_and_dnssec_together(capsys):
+    chain = (ZoneSecurity(".", "secure"),)
+    lines = render(capsys, DnsResult(TARGET, records=[A_RECORDS], dnssec=chain))
+    assert lines[0].startswith(HEADER_LEAD + "DNS Records")
+    assert any(line.startswith(HEADER_LEAD + "DNSSEC Chain") for line in lines)
+
+
 def test_dnssec_chain_as_a_tree(capsys):
     chain = (ZoneSecurity(".", "secure", ("20326 alg 8",), ("20326 KSK alg 8",)),
              ZoneSecurity("com.", "bogus", ("1 alg 13",), problem="no DNSKEY matches the parent's DS"))
