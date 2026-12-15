@@ -14,7 +14,8 @@ from domainscope.checks.ptr import PtrCheck
 from domainscope.checks.recon import ReconCheck
 from domainscope.checks.ssl import SslCheck
 from domainscope.checks.whois import DomainWhoisCheck, IpWhoisCheck
-from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, ConfigError, ConnectError
+from domainscope.exceptions import InvalidTargetError, InvalidRecordTypeError, ConfigError, ConnectError, BrowserError
+from domainscope.helpers.browser import PinnedBrowser
 from domainscope.helpers.config import Config, default_config_path
 from domainscope.helpers.connect import Connection, run_session, TLS_PORTS, CONNECT_TIMEOUT_SECONDS, IDLE_SECONDS
 from domainscope.helpers.findings import Severity
@@ -263,7 +264,7 @@ def http(
 def _pin_ip(value: str | None):
     """--ip as an IP address object; anything else is a usage error (exit 2)."""
     try:
-        return ip_address(value) if value else None
+        return ip_address(value) if value is not None else None  # an empty --ip "" is an error too
     except ValueError as e:
         raise typer.BadParameter(str(e), param_hint="--ip")
 
@@ -401,3 +402,32 @@ def connect(
     typer.echo("[*] Type a line and press Enter to send it. Quit: Ctrl+D (Windows: Ctrl+Z, then Enter).")
     run_session(connection, sys.stdin, sys.stdout, on_close=lambda: os._exit(0))  # exit even mid-input
 
+
+@app.command("open")
+def open_site(  # not named open(), which would shadow Python's built-in
+    domain: str = typer.Argument(..., help="Domain or URL to open (only the domain is used)."),
+    ip: str = typer.Option(..., "--ip", help="Open the domain and its www twin from this IP."),
+    plain_http: bool = typer.Option(False, "--http", help="Open http:// instead of https://."),
+):
+    """Open a domain in a real browser from a given IP, like a hosts file entry for that one window."""
+    address = _pin_ip(ip)
+    try:
+        target = Target.parse(domain)
+    except InvalidTargetError as e:
+        raise typer.BadParameter(str(e))
+    if isinstance(target, IPTarget):
+        raise typer.BadParameter("give a domain, not an IP address: the IP goes in --ip")
+    try:
+        browser = PinnedBrowser(target, address, scheme="http" if plain_http else "https")
+        printer = Printer()
+        printer.target(target.host)
+        printer.note("Browser", browser.path)
+        printer.note("Pinned IP", address)
+        printer.note("Pinned names", ", ".join(browser.names))
+        how_to_quit = "quit the browser with Cmd+Q (closing the window isn't enough)" if sys.platform == "darwin" \
+            else "close the browser window"
+        printer.note("To finish", f"{how_to_quit}, or press Ctrl+C here")
+        browser.run()
+    except BrowserError as e:
+        typer.echo(f"[x] {e}", err=True)
+        raise typer.Exit(1)

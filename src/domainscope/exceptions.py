@@ -92,3 +92,7 @@ class PortLookupError(PortError):
 
 class ConnectError(DomainScopeError):
     """`scope connect` couldn't open the session (refused, timed out, TLS failed)."""
+
+
+class BrowserError(DomainScopeError):
+    """`scope open` found no browser, couldn't start it, or couldn't delete its temporary profile."""

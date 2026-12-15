@@ -125,7 +125,7 @@ class HttpCheck:
         host = self.target.host
         hosts = [host]
         if isinstance(self.target, DomainTarget):
-            hosts.append(host.removeprefix("www.") if host.startswith("www.") else f"www.{host}")
+            hosts.append(self.target.twin)
         hosts = [f"[{h}]" if ":" in h else h for h in hosts]  # IPv6 needs brackets in a URL
         return [f"{scheme}://{h}/" for h in hosts for scheme in ("http", "https")]
 

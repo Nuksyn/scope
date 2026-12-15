@@ -42,11 +42,14 @@ uv tool install "domainscope @ https://github.com/Nuksyn/scope/archive/master.ta
 | `scope http <domain>` | Redirect chain, timings, headers, cache, mixed content, broken images; `--redirects`, `--cache-test`, `--cloaking`, `--ip` |
 | `scope port <domain or IP>` | Open / closed / filtered ports: `-p 22,80,8000-8010`, presets (`--preset mail` tests the mailbox server, `cpanel`, …) |
 | `scope connect <host> <port>` | Type to a server like telnet; `--tls` / `--starttls` like `openssl s_client` (e.g. SMTP by hand) |
+| `scope open <domain> --ip <IP>` | Opens the site in a real browser from that IP, like a hosts file entry for one window (Chrome, Chromium, Edge or Brave); `--http` |
 | `scope ptr <IP>` | Reverse DNS |
 | `scope config` | Edit settings in a menu |
 | `scope update` | Install the newest release |
 
 Every check takes `-v` (more detail), `--json` and `--findings` (show what's wrong; hidden by default). Exit codes: `0` fine, `1` problems found, `2` bad input.
+
+`scope open` pins only the domain and its `www.` twin: other host names on the page use normal DNS, and a system proxy may bypass the pin.
 
 Full reference with examples: `man scope`.
 
@@ -54,6 +57,7 @@ Full reference with examples: `man scope`.
 
 ```bash
 scope http example.com --ip 192.0.2.10       # test the site on a specific server
+scope open example.com --ip 192.0.2.10       # see it in a browser, no hosts file edit
 scope dns example.com --propagation -t A -t MX   # has a DNS change reached every resolver?
 scope ssl mail.example.com -p 587             # mail certificate via STARTTLS
 scope http example.com --redirects            # do http:// and www end on the same https:// page?

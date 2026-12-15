@@ -11,6 +11,7 @@ from domainscope.checks.dns import DnsResult
 from domainscope.checks.recon import ReconResult
 from domainscope.checks.ssl import Handshake
 from domainscope.cli import app
+from domainscope.exceptions import BrowserError
 from domainscope.helpers.config import Config
 from domainscope.helpers.findings import Finding, Severity
 from domainscope.helpers.http import make_client
@@ -432,3 +433,38 @@ def test_plain_scope_shows_logo_and_help():
     result = runner.invoke(app, [])
     assert result.exit_code == 0
     assert "reconnaissance tool" in result.output and "|_____/" in result.output and "dns" in result.output
+
+
+@pytest.mark.parametrize("platform, hint", [("linux", "close the browser window"), ("darwin", "Cmd+Q")])
+@patch("domainscope.helpers.browser.find_browser", return_value="/usr/bin/google-chrome")
+@patch("domainscope.cli.PinnedBrowser.run")
+def test_open_shows_what_is_pinned(mock_run, mock_find, platform, hint):
+    with patch("domainscope.cli.sys.platform", platform):
+        result = runner.invoke(app, ["open", "https://Example.com/shop", "--ip", "192.0.2.10"])
+
+    assert result.exit_code == 0
+    mock_run.assert_called_once_with()
+    for text in ("Target :: example.com", "Pinned IP :: 192.0.2.10", "example.com, www.example.com", hint):
+        assert text in result.output
+
+
+@pytest.mark.parametrize("flags, scheme", [([], "https"), (["--http"], "http")])
+@patch("domainscope.cli.PinnedBrowser")
+def test_open_scheme(mock_browser, flags, scheme):
+    runner.invoke(app, ["open", "example.com", "--ip", "192.0.2.10", *flags])
+    assert mock_browser.call_args.kwargs == {"scheme": scheme}
+
+
+@pytest.mark.parametrize("args", [["example.com"], ["example.com", "--ip", "nope"], ["example.com", "--ip", ""],
+                                  ["192.0.2.1", "--ip", "192.0.2.10"], ["a@example.com", "--ip", "192.0.2.10"]])
+@patch("domainscope.cli.PinnedBrowser")
+def test_open_bad_input_exits_2(mock_browser, args):
+    assert runner.invoke(app, ["open", *args]).exit_code == 2
+    mock_browser.assert_not_called()
+
+
+@patch("domainscope.cli.PinnedBrowser", side_effect=BrowserError("No supported browser found"))
+def test_open_without_a_browser_exits_1(mock_browser):
+    result = runner.invoke(app, ["open", "example.com", "--ip", "192.0.2.10"])
+    assert result.exit_code == 1
+    assert "[x] No supported browser found" in result.output
