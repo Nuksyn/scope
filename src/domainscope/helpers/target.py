@@ -107,6 +107,11 @@ class DomainTarget(Target):
     name: str
 
     @property
+    def twin(self) -> str:
+        """The same site's other usual name: www. added, or removed if it is there."""
+        return self.name.removeprefix("www.") if self.name.startswith("www.") else f"www.{self.name}"
+
+    @property
     def host(self) -> str:
         return self.name
 

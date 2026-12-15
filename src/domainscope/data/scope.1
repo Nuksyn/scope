@@ -315,6 +315,22 @@ SMTP (25, 587): the greeting, EHLO and STARTTLS are done for you, then TLS start
 .BR \-\-timeout " \fISECONDS\fR"
 How long to try connecting (default 5). An open session closes by itself after 60 seconds with
 no traffic in either direction.
+.SS open \fIdomain\fR \-\-ip \fIIP\fR
+Open the domain in a real browser from a given IP, like a hosts file entry that exists only for that
+one browser window. Uses the first Chromium\-based browser found (Chrome, Chromium, Edge or Brave;
+not Firefox or Safari) with a temporary profile, which is deleted when the browser exits or on Ctrl+C.
+On macOS quit the browser with Cmd+Q: closing the window isn't enough. Certificates are checked as
+usual, so the browser's normal warning shows when that server has no valid certificate for the domain.
+.TP
+.BR \-\-ip " \fIIP\fR"
+The server to open the site from, IPv4 or IPv6 (required).
+.TP
+.B \-\-http
+Open http:// instead of https://.
+.PP
+Limits: only the domain and its www twin (www. added or removed) are pinned; every other host name on
+the page (a CDN, another subdomain) uses normal DNS. A system proxy may bypass the pin, because the
+proxy then looks the name up itself.
 .SS update (no arguments)
 Install the newest release from GitHub (tags named v\fIX.Y.Z\fR) with uv, for copies installed with
 .IR install.sh .
@@ -446,6 +462,9 @@ The same as a browser would ask (some sites block unknown User-Agents).
 .TP
 .B scope http example.com \-\-ip 192.0.2.10
 Test the website on a specific server (e.g. the new or the old host) before or after DNS points there.
+.TP
+.B scope open example.com \-\-ip 192.0.2.10
+See that server's copy of the site in a real browser, without editing the hosts file.
 .TP
 .B scope ssl example.com \-\-ip 192.0.2.10
 The certificate that server would present for example.com.
