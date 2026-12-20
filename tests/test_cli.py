@@ -448,15 +448,17 @@ def test_open_shows_what_is_pinned(mock_run, mock_find, platform, hint):
         assert text in result.output
 
 
-@pytest.mark.parametrize("flags, scheme", [([], "https"), (["--http"], "http")])
+@pytest.mark.parametrize("flags, scheme, port", [([], "https", None), (["--http"], "http", None),
+                                                 (["--http", "--port", "9002"], "http", 9002)])
 @patch("domainscope.cli.PinnedBrowser")
-def test_open_scheme(mock_browser, flags, scheme):
+def test_open_scheme_and_port(mock_browser, flags, scheme, port):
     runner.invoke(app, ["open", "example.com", "--ip", "192.0.2.10", *flags])
-    assert mock_browser.call_args.kwargs == {"scheme": scheme}
+    assert mock_browser.call_args.kwargs == {"scheme": scheme, "port": port}
 
 
 @pytest.mark.parametrize("args", [["example.com"], ["example.com", "--ip", "nope"], ["example.com", "--ip", ""],
-                                  ["192.0.2.1", "--ip", "192.0.2.10"], ["a@example.com", "--ip", "192.0.2.10"]])
+                                  ["192.0.2.1", "--ip", "192.0.2.10"], ["a@example.com", "--ip", "192.0.2.10"],
+                                  ["example.com", "--ip", "192.0.2.10", "--port", "70000"]])
 @patch("domainscope.cli.PinnedBrowser")
 def test_open_bad_input_exits_2(mock_browser, args):
     assert runner.invoke(app, ["open", *args]).exit_code == 2

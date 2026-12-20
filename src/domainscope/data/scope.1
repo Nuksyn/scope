@@ -330,6 +330,12 @@ The server to open the site from, IPv4 or IPv6 (required).
 .TP
 .B \-\-http
 Open http:// instead of https://.
+.TP
+.BR \-p ", " \-\-port " \fIPORT\fR"
+Connect to this port on that IP (default 443, or 80 with
+.BR \-\-http ),
+e.g. the local end of an SSH tunnel. The address bar still shows the domain without a port. Both
+http:// and https:// go to this one port, so a redirect from one to the other fails.
 .PP
 Limits: only the domain and its www twin (www. added or removed) are pinned; every other host name on
 the page (a CDN, another subdomain) uses normal DNS. A system proxy may bypass the pin, because the
@@ -480,6 +486,9 @@ See that server's copy of the site in a real browser, without editing the hosts 
 .TP
 .B scope open example.com \-\-ip 192.0.2.10 \-\-http
 The same over http://, e.g. when that server has no certificate yet.
+.TP
+.B scope open example.com \-\-ip 127.0.0.1 \-\-port 9002 \-\-http
+The site through an SSH tunnel (ssh \-N \-L 9002:127.0.0.1:80 server).
 .TP
 .B scope ssl example.com \-\-ip 192.0.2.10
 The certificate that server would present for example.com.

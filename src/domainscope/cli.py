@@ -408,6 +408,8 @@ def open_site(  # not named open(), which would shadow Python's built-in
     domain: str = typer.Argument(..., help="Domain or URL to open (only the domain is used)."),
     ip: str = typer.Option(..., "--ip", help="Open the domain and its www twin from this IP."),
     plain_http: bool = typer.Option(False, "--http", help="Open http:// instead of https://."),
+    port: int | None = typer.Option(None, "--port", "-p", min=1, max=65535,
+                                    help="Port to connect to on that IP, e.g. an SSH tunnel (default 443, or 80 with --http)."),
 ):
     """Open a domain in a real browser from a given IP, like a hosts file entry for that one window."""
     address = _pin_ip(ip)
@@ -418,11 +420,13 @@ def open_site(  # not named open(), which would shadow Python's built-in
     if isinstance(target, IPTarget):
         raise typer.BadParameter("give a domain, not an IP address: the IP goes in --ip")
     try:
-        browser = PinnedBrowser(target, address, scheme="http" if plain_http else "https")
+        browser = PinnedBrowser(target, address, scheme="http" if plain_http else "https", port=port)
         printer = Printer()
         printer.target(target.host)
         printer.note("Browser", browser.path)
         printer.note("Pinned IP", address)
+        if port is not None:
+            printer.note("Port", port)
         printer.note("Pinned names", ", ".join(browser.names))
         how_to_quit = "quit the browser with Cmd+Q (closing the window isn't enough)" if sys.platform == "darwin" \
             else "close the browser window"

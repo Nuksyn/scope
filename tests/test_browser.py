@@ -49,9 +49,9 @@ def temp_folder(tmp_path):
         yield folder
 
 
-def pinned(domain="example.com", ip="192.0.2.10", scheme="https", path=CHROME):
+def pinned(domain="example.com", ip="192.0.2.10", scheme="https", path=CHROME, port=None):
     with patch("shutil.which", return_value=path):
-        return PinnedBrowser(DomainTarget(domain), ip_address(ip), scheme)
+        return PinnedBrowser(DomainTarget(domain), ip_address(ip), scheme, port)
 
 
 # --- finding the browser
@@ -97,6 +97,16 @@ def test_no_browser_found(mock_which, mock_is_file, platform):
 ])
 def test_map_rule(domain, ip, rule):
     assert f"--host-resolver-rules={rule}" in pinned(domain, ip).arguments("/tmp/profile")
+
+
+@pytest.mark.parametrize("ip, rule", [
+    ("127.0.0.1", "MAP example.com 127.0.0.1:9002,MAP www.example.com 127.0.0.1:9002"),
+    ("::1", "MAP example.com [::1]:9002,MAP www.example.com [::1]:9002"),
+])
+def test_port_goes_in_the_rule_not_in_the_url(ip, rule):
+    arguments = pinned(ip=ip, port=9002).arguments("/tmp/profile")
+    assert f"--host-resolver-rules={rule}" in arguments
+    assert arguments[-1] == "https://example.com/"
 
 
 def test_https_arguments():
