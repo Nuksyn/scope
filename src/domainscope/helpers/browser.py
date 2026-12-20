@@ -33,11 +33,13 @@ class PinnedBrowser:
     separate profile: with the normal one, an already running browser opens the page and ignores the flag.
     """
 
-    def __init__(self, target: DomainTarget, ip: IPv4Address | IPv6Address, scheme: str = "https"):
+    def __init__(self, target: DomainTarget, ip: IPv4Address | IPv6Address, scheme: str = "https",
+                 port: int | None = None):
         self.path = find_browser()
         self.names = (target.name, target.twin)
         self._ip = ip
         self._scheme = scheme
+        self._port = port  # None = the normal 443 / 80
 
     def run(self) -> None:
         """Open the browser, wait until it exits (or Ctrl+C) and delete its temporary profile."""
@@ -49,6 +51,8 @@ class PinnedBrowser:
 
     def arguments(self, profile: str) -> list[str]:
         address = f"[{self._ip}]" if self._ip.version == 6 else str(self._ip)
+        if self._port is not None:
+            address += f":{self._port}"  # only the connection changes: the page URL and Host header stay without a port
         rules = ",".join(f"MAP {name} {address}" for name in self.names)
         arguments = [str(self.path), f"--user-data-dir={profile}", f"--host-resolver-rules={rules}",
                      "--no-first-run", "--no-default-browser-check"]

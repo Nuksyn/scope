@@ -42,7 +42,7 @@ uv tool install "domainscope @ https://github.com/Nuksyn/scope/archive/master.ta
 | `scope http <domain>` | Redirect chain, timings, headers, cache, mixed content, broken images; `--redirects`, `--cache-test`, `--cloaking`, `--ip` |
 | `scope port <domain or IP>` | Open / closed / filtered ports: `-p 22,80,8000-8010`, presets (`--preset mail` tests the mailbox server, `cpanel`, …) |
 | `scope connect <host> <port>` | Type to a server like telnet; `--tls` / `--starttls` like `openssl s_client` (e.g. SMTP by hand) |
-| `scope open <domain> --ip <IP>` | Opens the site in a real browser from that IP, like a hosts file entry for one window (Chrome, Chromium, Edge or Brave); `--http` |
+| `scope open <domain> --ip <IP>` | Opens the site in a real browser from that IP, like a hosts file entry for one window (Chrome, Chromium, Edge or Brave); `--http`, `--port` (e.g. an SSH tunnel) |
 | `scope ptr <IP>` | Reverse DNS |
 | `scope config` | Edit settings in a menu |
 | `scope update` | Install the newest release |
